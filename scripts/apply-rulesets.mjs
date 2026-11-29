@@ -261,6 +261,13 @@ const CHECKS = {
     'Tests, lint et paquet',
     "Commits et fichiers sans signature d'assistant",
   ],
+  // Bot Agent SDK du parc (self-healing). Pas de PWA : types + validate, et
+  // la garde des signatures. À appliquer seulement après que ces jobs ont
+  // tourné sur main (sinon le ruleset gèle toutes les PR).
+  'parc-healer': [
+    'Types et validation',
+    "Commits et fichiers sans signature d'assistant",
+  ],
 
   /**
    * LES TROIS DÉPÔTS SANS APPLICATION EXIGENT LA GARDE « SIGNATURES IA ».
