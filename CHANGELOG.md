@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.41.1
+
+### Patch Changes
+
+- 3100231: Node 26.14.0 par défaut, à la place de 26.13.1 : action `setup-pwa`, réutilisables `pwa-ci`, `pwa-deploy`, `pwa-lighthouse`, `pwa-worker-deploy` et `npm-publish`, `.nvmrc` du socle, et la version que `pwa-doctor` conseille (et que `--fix` écrit) à une app sans `.nvmrc`. Le préréglage Renovate relève avec elle `constraints.npm` de 11.20.0 à 11.21.3, le npm qu'embarque Node 26.14.0 : sans cela, Renovate écrirait les verrous avec un npm plus ancien que celui qui les vérifie en CI (« Lockfile in sync »). Les apps reçoivent la nouvelle version de Node à la publication, quand l'étiquette `v6` avance.
+- e8ca9f4: `pwa-deploy` : Playwright 1.65.2 par défaut pour la vérification du site en ligne (entrée `playwright`, à la place de 1.65.1).
+- 5cbd7ce: CLI Supabase 3.5.0 par défaut (action `supabase-migrate`, réutilisables `pwa-supabase-migrate` et `pwa-supabase-test`, à la place de 3.4.0).
+
 ## 6.41.0
 
 ### Minor Changes
