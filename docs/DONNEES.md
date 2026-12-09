@@ -47,6 +47,8 @@ const store = createVersionedStore({
   },
   validate: data => appDataSchema.parse(data), // injectée — zod reste chez l'app
   seed: () => createInitialData(),
+  // Chaque écriture refusée (quota plein, navigation privée), une fois pour toutes.
+  onWriteError: () => toast.error('Stockage plein : rien n’a été enregistré.'),
 });
 
 const data = store.load(); // migré, validé, persisté — jamais une exception
@@ -58,6 +60,22 @@ Ce que `load()` promet : **jamais de destruction silencieuse**. Version
 d'après, donnée invalide, JSON tronqué — l'original est copié sous
 `{clé}.backup-…` (clés déterministes, donc bornées) AVANT le repli sur le
 seed. `clear()` efface l'instantané **et** ses copies.
+
+**L'écriture refusée se dit.** Les apps de la famille partagent une origine,
+donc un `localStorage` d'environ 5 Mo : le quota plein arrive (mister-uwh-tactic
+affichait « Enregistré » puis perdait le schéma au rechargement). `save()` rend
+`false` ; `import()` **lève** si l'écriture finale échoue, au lieu de rendre une
+donnée qui n'est pas rangée ; et `onWriteError({ key, cause? })` est appelée à
+chaque refus — `save`, migration persistée par `load`, import, copie de côté —
+`key` sans le préfixe du magasin, `cause` seulement si le magasin a levé.
+**Sans copie, pas d'écrasement.** Quand une copie de côté est refusée —
+avant une migration, ou avant de rendre le seed sur une donnée illisible —
+l'original reste sous la clé, seul exemplaire. `load()` rend quand même la
+donnée (migrée, ou le seed) ; mais toute écriture de la clé (`save`,
+`import`) retente d'abord la copie, et se refuse si elle est encore refusée
+(`onWriteError` reçoit la clé de la copie). Rendre la place — exporter,
+effacer — lève la garde ; `clear()` aussi.
+L'option est facultative : sans elle, rien ne change.
 
 ```ts
 import { createIdb } from '@mister-guiiug/dev-pwa-config/idb';

@@ -9,17 +9,50 @@ import assert from 'node:assert/strict';
 import { createVersionedStore } from '../versioned-store.js';
 import { createStore } from '../storage.js';
 
-/** Un `Storage` conforme, en mémoire — le même gabarit que storage.test.mjs. */
+/**
+ * Un `Storage` conforme, en mémoire — le même gabarit que storage.test.mjs,
+ * dont l'écriture peut lever comme un quota plein (`failWrite`).
+ */
 function fakeStorage() {
   const data = new Map();
-  return {
+  const storage = {
+    failWrite: false,
     getItem: key => (data.has(key) ? data.get(key) : null),
-    setItem: (key, value) => data.set(key, String(value)),
+    setItem: (key, value) => {
+      if (storage.failWrite) {
+        const error = new Error('The quota has been exceeded.');
+        error.name = 'QuotaExceededError';
+        throw error;
+      }
+      data.set(key, String(value));
+    },
     removeItem: key => data.delete(key),
     get length() {
       return data.size;
     },
     key: index => [...data.keys()][index] ?? null,
+  };
+  return storage;
+}
+
+/**
+ * Le quota qui refuse une clé NEUVE (la copie de côté) et accepte qu'on
+ * réécrive une clé existante (l'instantané). Rend de quoi « rendre la place ».
+ */
+function refuseBackups() {
+  const storage = globalThis.localStorage;
+  const setItem = storage.setItem;
+  let plein = true;
+  storage.setItem = (key, value) => {
+    if (plein && key.includes('.backup-')) {
+      const error = new Error('The quota has been exceeded.');
+      error.name = 'QuotaExceededError';
+      throw error;
+    }
+    setItem(key, value);
+  };
+  return () => {
+    plein = false;
   };
 }
 
@@ -341,4 +374,209 @@ test('un fichier refusé n’écrit RIEN — l’état d’avant survit intact',
     avant,
     'aucune écriture avant validation complète'
   );
+});
+
+/* ── L'écriture refusée ────────────────────────────────────────────────── */
+
+// CONSTATÉ SUR mister-uwh-tactic (09/12/2026) : « Enregistré » s'affichait,
+// et le schéma disparaissait au rechargement. Toute la famille partage UNE
+// origine, donc UN `localStorage` d'environ 5 Mo : le quota plein n'a rien de
+// théorique. `storage.js` rendait déjà `false`, `save` aussi — mais `import()`
+// et la migration persistée l'ignoraient, et rien ne permettait à l'app de
+// l'apprendre sans tester chaque appel.
+
+test('quota plein : save rend false et onWriteError reçoit la clé', () => {
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+  globalThis.localStorage.failWrite = true;
+
+  assert.equal(vs.save({ periodes: [], scores: [3] }), false);
+  assert.equal(appels.length, 1);
+  assert.equal(appels[0].key, 'data');
+  assert.equal(globalThis.localStorage.getItem('app_data'), null);
+});
+
+test('quota plein : import() lève une erreur lisible, l’état d’avant survit', () => {
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+  vs.save({ periodes: [], scores: [1] });
+  const avant = globalThis.localStorage.getItem('app_data');
+  globalThis.localStorage.failWrite = true;
+
+  assert.throws(
+    () => vs.import(JSON.stringify({ v: 2, data: { scores: [8] } })),
+    /stockage a refusé l’écriture/
+  );
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data'],
+    'l’app est prévenue aussi par onWriteError'
+  );
+  assert.equal(globalThis.localStorage.getItem('app_data'), avant);
+});
+
+test('quota plein : la migration rend la donnée, mais le signale', () => {
+  // La donnée migrée est juste — elle n'est simplement pas rangée. `load()`
+  // ne lève toujours pas ; l'original reste en place, la migration rejouera.
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+  globalThis.localStorage.failWrite = true;
+
+  assert.deepEqual(vs.load().scores, [5]);
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data.backup-v1'],
+    'la copie a échoué et se dit ; sans elle, la migration ne s’écrit pas'
+  );
+  assert.equal(globalThis.localStorage.getItem('app_data'), original);
+});
+
+test('copie refusée, clé principale acceptée : l’original n’est PAS écrasé', () => {
+  // Relevé par Bugbot sur #563. Le quota refuse une clé NEUVE (la copie) et
+  // accepte qu'on réécrive une clé existante (l'instantané) : sans garde, la
+  // migration remplaçait le seul exemplaire d'avant, sans copie nulle part.
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  refuseBackups();
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+
+  assert.deepEqual(vs.load().scores, [5], 'l’app reçoit la donnée migrée');
+  assert.equal(
+    globalThis.localStorage.getItem('app_data'),
+    original,
+    'l’original reste en place : la migration rejouera'
+  );
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data.backup-v1']
+  );
+});
+
+test('copie refusée : le save() suivant ne remplace pas l’original non plus', () => {
+  // Second constat de Bugbot sur #563 : `load()` rendait la donnée migrée, et
+  // le premier `save()` de l'app écrasait l'original — sans copie nulle part.
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  const rendre = refuseBackups();
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+
+  const data = vs.load();
+  assert.equal(vs.save({ ...data, scores: [9] }), false, 'refusé, et dit');
+  assert.equal(globalThis.localStorage.getItem('app_data'), original);
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data.backup-v1', 'data.backup-v1'],
+    'chaque écriture retente la copie, et son refus se dit'
+  );
+
+  // La place revient : la copie passe d'abord, l'écriture ensuite.
+  rendre();
+  assert.equal(vs.save({ ...data, scores: [9] }), true);
+  assert.equal(globalThis.localStorage.getItem('app_data.backup-v1'), original);
+  assert.deepEqual(vs.load().scores, [9]);
+});
+
+test('copie refusée : import() ne remplace pas l’original, et le dit', () => {
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  refuseBackups();
+  const vs = makeStore();
+
+  vs.load();
+  assert.throws(
+    () => vs.import(JSON.stringify({ v: 2, data: { scores: [8] } })),
+    /stockage a refusé l’écriture/
+  );
+  assert.equal(globalThis.localStorage.getItem('app_data'), original);
+});
+
+test('copie refusée d’une donnée illisible : la graine ne l’écrase pas', () => {
+  // Même règle hors migration : JSON tronqué, version d'après, donnée
+  // invalide. `load()` rend la graine ; l'écrire jetterait l'original.
+  globalThis.localStorage.setItem('app_data', '{"v":2,"data":{"scor');
+  refuseBackups();
+  const vs = makeStore();
+
+  assert.equal(vs.load().neuf, true, 'la graine');
+  assert.equal(vs.save(vs.load()), false);
+  assert.equal(
+    globalThis.localStorage.getItem('app_data'),
+    '{"v":2,"data":{"scor'
+  );
+});
+
+test('clear() lève la garde : effacer est le geste qui libère', () => {
+  globalThis.localStorage.setItem(
+    'app_data',
+    JSON.stringify({ v: 1, data: { score: 5 } })
+  );
+  refuseBackups();
+  const vs = makeStore();
+
+  vs.load();
+  vs.clear();
+  assert.equal(vs.save({ periodes: [], scores: [1] }), true);
+  assert.deepEqual(vs.load().scores, [1]);
+});
+
+test('sans backupBeforeMigrate, la migration s’écrit comme avant', () => {
+  globalThis.localStorage.setItem(
+    'app_data',
+    JSON.stringify({ v: 1, data: { score: 5 } })
+  );
+  makeStore({ backupBeforeMigrate: false }).load();
+
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('app_data')).v, 2);
+});
+
+test('un Store qui LÈVE : false, et la cause transmise', () => {
+  const panne = new Error('disque plein');
+  const store = {
+    ...createStore('casse_'),
+    set: () => {
+      throw panne;
+    },
+  };
+  const appels = [];
+  const vs = makeStore({ store, onWriteError: event => appels.push(event) });
+
+  assert.equal(vs.save({ periodes: [], scores: [] }), false);
+  assert.equal(appels[0].cause, panne);
+  assert.throws(
+    () => vs.import(JSON.stringify({ v: 2, data: { scores: [] } })),
+    error => error.cause === panne
+  );
+});
+
+test('un onWriteError qui lève ne change pas le résultat de l’écriture', () => {
+  const vs = makeStore({
+    onWriteError: () => {
+      throw new Error('toast cassé');
+    },
+  });
+  globalThis.localStorage.failWrite = true;
+
+  assert.equal(vs.save({ periodes: [], scores: [] }), false);
+});
+
+test('chemin normal : rien n’est signalé, tout est rangé', () => {
+  // Non-régression : avec un stockage qui accepte, l'option ne coûte rien.
+  globalThis.localStorage.setItem(
+    'app_data',
+    JSON.stringify({ v: 1, data: { score: 2 } })
+  );
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+
+  assert.deepEqual(vs.load().scores, [2]);
+  assert.equal(vs.save({ periodes: [], scores: [4] }), true);
+  assert.deepEqual(vs.import(JSON.stringify({ v: 2, data: { scores: [6] } })), {
+    scores: [6],
+  });
+  assert.deepEqual(vs.load(), { scores: [6] });
+  assert.deepEqual(appels, []);
 });

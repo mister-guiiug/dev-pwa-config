@@ -51,8 +51,15 @@ export interface Store {
   readonly kind: StorageKind;
   available(): boolean;
   get<T>(key: string, fallback: T): T;
+  /**
+   * Écrit du JSON. `true` si c'est rangé, `false` si le stockage a refusé
+   * (quota plein, navigation privée, données de site bloquées) ou si la valeur
+   * ne se sérialise pas. Ne lève jamais : l'appelant qui promet « enregistré »
+   * doit lire ce retour.
+   */
   set(key: string, value: unknown): boolean;
   getRaw(key: string): string | null;
+  /** Écrit une valeur brute. Même contrat que `set`. */
   setRaw(key: string, value: string): boolean;
   remove(key: string): void;
   /** Les clés du magasin, SANS le préfixe. */
