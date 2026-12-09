@@ -239,8 +239,11 @@ export function createVersionedStore(options) {
     }
 
     let migrated = envelope;
+    // La copie demandée a-t-elle été rangée ? Refusée, la migration ne
+    // s'écrira pas : l'original serait remplacé sans filet.
+    let backedUp = !backupBeforeMigrate;
     if (envelope.v < version) {
-      if (backupBeforeMigrate) shelter(raw, `v${envelope.v}`);
+      if (backupBeforeMigrate) backedUp = shelter(raw, `v${envelope.v}`);
       try {
         migrated = upgrade(envelope);
       } catch {
@@ -265,7 +268,13 @@ export function createVersionedStore(options) {
     // suite, pas au bon vouloir de la première sauvegarde de l'app. Refusée,
     // l'écriture se signale (`onWriteError`) sans priver l'app de sa donnée :
     // l'original reste en place, la migration rejouera au prochain chargement.
-    if (envelope.v < version) save(data);
+    //
+    // SANS COPIE, PAS D'ÉCRASEMENT. Si la copie demandée (`backupBeforeMigrate`)
+    // a été refusée, l'état migré n'est pas écrit : il remplacerait le seul
+    // exemplaire d'avant la migration. L'app reçoit sa donnée, l'original
+    // reste en place, et la migration rejouera — avec sa copie, une fois la
+    // place revenue.
+    if (envelope.v < version && backedUp) save(data);
     return data;
   };
 

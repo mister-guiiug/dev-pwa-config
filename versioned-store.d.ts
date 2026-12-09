@@ -41,7 +41,11 @@ export interface VersionedStoreOptions<T> {
    * identifiants, l'écrire (`save(load())`) à la première lecture.
    */
   seed?: () => T;
-  /** Copie de côté avant chaque migration (`{clé}.backup-v{n}`). Défaut : `true`. */
+  /**
+   * Copie de côté avant chaque migration (`{clé}.backup-v{n}`). Défaut : `true`.
+   * Si cette copie est refusée, la migration n'est pas écrite : `load()` rend
+   * la donnée migrée, l'original reste en place, et elle rejouera.
+   */
   backupBeforeMigrate?: boolean;
   /**
    * Appelée à CHAQUE écriture refusée — `save`, la migration persistée par

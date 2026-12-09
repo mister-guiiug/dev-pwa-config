@@ -406,10 +406,50 @@ test('quota plein : la migration rend la donnée, mais le signale', () => {
   assert.deepEqual(vs.load().scores, [5]);
   assert.deepEqual(
     appels.map(event => event.key),
-    ['data.backup-v1', 'data'],
-    'la copie de côté ET la persistance ont échoué, les deux se disent'
+    ['data.backup-v1'],
+    'la copie a échoué et se dit ; sans elle, la migration ne s’écrit pas'
   );
   assert.equal(globalThis.localStorage.getItem('app_data'), original);
+});
+
+test('copie refusée, clé principale acceptée : l’original n’est PAS écrasé', () => {
+  // Relevé par Bugbot sur #563. Le quota refuse une clé NEUVE (la copie) et
+  // accepte qu'on réécrive une clé existante (l'instantané) : sans garde, la
+  // migration remplaçait le seul exemplaire d'avant, sans copie nulle part.
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => {
+    if (key.includes('.backup-')) {
+      const error = new Error('The quota has been exceeded.');
+      error.name = 'QuotaExceededError';
+      throw error;
+    }
+    setItem(key, value);
+  };
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+
+  assert.deepEqual(vs.load().scores, [5], 'l’app reçoit la donnée migrée');
+  assert.equal(
+    globalThis.localStorage.getItem('app_data'),
+    original,
+    'l’original reste en place : la migration rejouera'
+  );
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data.backup-v1']
+  );
+});
+
+test('sans backupBeforeMigrate, la migration s’écrit comme avant', () => {
+  globalThis.localStorage.setItem(
+    'app_data',
+    JSON.stringify({ v: 1, data: { score: 5 } })
+  );
+  makeStore({ backupBeforeMigrate: false }).load();
+
+  assert.equal(JSON.parse(globalThis.localStorage.getItem('app_data')).v, 2);
 });
 
 test('un Store qui LÈVE : false, et la cause transmise', () => {

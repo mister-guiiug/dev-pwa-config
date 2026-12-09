@@ -68,6 +68,9 @@ affichait « Enregistré » puis perdait le schéma au rechargement). `save()` r
 donnée qui n'est pas rangée ; et `onWriteError({ key, cause? })` est appelée à
 chaque refus — `save`, migration persistée par `load`, import, copie de côté —
 `key` sans le préfixe du magasin, `cause` seulement si le magasin a levé.
+Une migration dont la copie de côté a été refusée **n'est pas écrite** : elle
+remplacerait le seul exemplaire d'avant. `load()` rend la donnée migrée,
+l'original reste en place, et la migration rejoue au chargement suivant.
 L'option est facultative : sans elle, rien ne change.
 
 ```ts
