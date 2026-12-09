@@ -35,6 +35,27 @@ function fakeStorage() {
   return storage;
 }
 
+/**
+ * Le quota qui refuse une clé NEUVE (la copie de côté) et accepte qu'on
+ * réécrive une clé existante (l'instantané). Rend de quoi « rendre la place ».
+ */
+function refuseBackups() {
+  const storage = globalThis.localStorage;
+  const setItem = storage.setItem;
+  let plein = true;
+  storage.setItem = (key, value) => {
+    if (plein && key.includes('.backup-')) {
+      const error = new Error('The quota has been exceeded.');
+      error.name = 'QuotaExceededError';
+      throw error;
+    }
+    setItem(key, value);
+  };
+  return () => {
+    plein = false;
+  };
+}
+
 let saved;
 
 beforeEach(() => {
@@ -418,15 +439,7 @@ test('copie refusée, clé principale acceptée : l’original n’est PAS écra
   // migration remplaçait le seul exemplaire d'avant, sans copie nulle part.
   const original = JSON.stringify({ v: 1, data: { score: 5 } });
   globalThis.localStorage.setItem('app_data', original);
-  const setItem = globalThis.localStorage.setItem;
-  globalThis.localStorage.setItem = (key, value) => {
-    if (key.includes('.backup-')) {
-      const error = new Error('The quota has been exceeded.');
-      error.name = 'QuotaExceededError';
-      throw error;
-    }
-    setItem(key, value);
-  };
+  refuseBackups();
   const appels = [];
   const vs = makeStore({ onWriteError: event => appels.push(event) });
 
@@ -440,6 +453,74 @@ test('copie refusée, clé principale acceptée : l’original n’est PAS écra
     appels.map(event => event.key),
     ['data.backup-v1']
   );
+});
+
+test('copie refusée : le save() suivant ne remplace pas l’original non plus', () => {
+  // Second constat de Bugbot sur #563 : `load()` rendait la donnée migrée, et
+  // le premier `save()` de l'app écrasait l'original — sans copie nulle part.
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  const rendre = refuseBackups();
+  const appels = [];
+  const vs = makeStore({ onWriteError: event => appels.push(event) });
+
+  const data = vs.load();
+  assert.equal(vs.save({ ...data, scores: [9] }), false, 'refusé, et dit');
+  assert.equal(globalThis.localStorage.getItem('app_data'), original);
+  assert.deepEqual(
+    appels.map(event => event.key),
+    ['data.backup-v1', 'data.backup-v1'],
+    'chaque écriture retente la copie, et son refus se dit'
+  );
+
+  // La place revient : la copie passe d'abord, l'écriture ensuite.
+  rendre();
+  assert.equal(vs.save({ ...data, scores: [9] }), true);
+  assert.equal(globalThis.localStorage.getItem('app_data.backup-v1'), original);
+  assert.deepEqual(vs.load().scores, [9]);
+});
+
+test('copie refusée : import() ne remplace pas l’original, et le dit', () => {
+  const original = JSON.stringify({ v: 1, data: { score: 5 } });
+  globalThis.localStorage.setItem('app_data', original);
+  refuseBackups();
+  const vs = makeStore();
+
+  vs.load();
+  assert.throws(
+    () => vs.import(JSON.stringify({ v: 2, data: { scores: [8] } })),
+    /stockage a refusé l’écriture/
+  );
+  assert.equal(globalThis.localStorage.getItem('app_data'), original);
+});
+
+test('copie refusée d’une donnée illisible : la graine ne l’écrase pas', () => {
+  // Même règle hors migration : JSON tronqué, version d'après, donnée
+  // invalide. `load()` rend la graine ; l'écrire jetterait l'original.
+  globalThis.localStorage.setItem('app_data', '{"v":2,"data":{"scor');
+  refuseBackups();
+  const vs = makeStore();
+
+  assert.equal(vs.load().neuf, true, 'la graine');
+  assert.equal(vs.save(vs.load()), false);
+  assert.equal(
+    globalThis.localStorage.getItem('app_data'),
+    '{"v":2,"data":{"scor'
+  );
+});
+
+test('clear() lève la garde : effacer est le geste qui libère', () => {
+  globalThis.localStorage.setItem(
+    'app_data',
+    JSON.stringify({ v: 1, data: { score: 5 } })
+  );
+  refuseBackups();
+  const vs = makeStore();
+
+  vs.load();
+  vs.clear();
+  assert.equal(vs.save({ periodes: [], scores: [1] }), true);
+  assert.deepEqual(vs.load().scores, [1]);
 });
 
 test('sans backupBeforeMigrate, la migration s’écrit comme avant', () => {

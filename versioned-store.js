@@ -158,7 +158,31 @@ export function createVersionedStore(options) {
    */
   const shelter = (raw, tag) => {
     const target = `${key}.backup-${tag}`;
-    return write(target, () => store.setRaw(target, raw)).ok;
+    const ok = write(target, () => store.setRaw(target, raw)).ok;
+    unsheltered = ok ? null : { raw, tag };
+    return ok;
+  };
+
+  /**
+   * SANS COPIE, PAS D'ÉCRASEMENT. L'original qu'une copie de côté devait
+   * protéger, quand elle a été refusée : il est encore sous la clé, et c'est
+   * le seul exemplaire. Tant qu'il l'est, toute écriture de la clé retente
+   * d'abord la copie ; refusée encore, l'écriture est refusée aussi — et dite
+   * (`onWriteError`, clé de la copie). Rendre la place est le geste de l'app
+   * (exporter, effacer) ; jeter l'original sans le dire n'en est pas un.
+   *
+   * @type {{ raw: string, tag: string } | null}
+   */
+  let unsheltered = null;
+
+  /** La copie due a-t-elle été rangée — ou l'original n'est-il plus là ? */
+  const sheltered = () => {
+    if (unsheltered === null) return true;
+    if (store.getRaw(key) !== unsheltered.raw) {
+      unsheltered = null; // remplacé par ailleurs : plus rien à protéger
+      return true;
+    }
+    return shelter(unsheltered.raw, unsheltered.tag);
   };
 
   /**
@@ -197,7 +221,9 @@ export function createVersionedStore(options) {
 
   /** Enveloppe et écrit ; le verdict complet, cause comprise. */
   const persist = data =>
-    write(key, () => store.set(key, { v: version, data }));
+    sheltered()
+      ? write(key, () => store.set(key, { v: version, data }))
+      : { ok: false };
 
   /**
    * Enveloppe et écrit. `false` si le stockage a refusé — `onWriteError` est
@@ -213,6 +239,7 @@ export function createVersionedStore(options) {
    * côté d'abord. Une migration réussie est persistée dans la foulée.
    */
   const load = () => {
+    unsheltered = null;
     const raw = store.getRaw(key);
     if (raw === null) return fresh();
 
@@ -259,8 +286,8 @@ export function createVersionedStore(options) {
     try {
       data = validate(migrated.data);
     } catch {
-      const sheltered = envelope.v < version && backupBeforeMigrate;
-      if (!sheltered) shelter(raw, `v${envelope.v}`);
+      const alreadyTried = envelope.v < version && backupBeforeMigrate;
+      if (!alreadyTried) shelter(raw, `v${envelope.v}`);
       return fresh();
     }
 
@@ -293,6 +320,7 @@ export function createVersionedStore(options) {
      */
     clear() {
       seeded = undefined;
+      unsheltered = null;
       store.remove(key);
       for (const stored of store.keys()) {
         if (stored.startsWith(`${key}.backup-`)) store.remove(stored);

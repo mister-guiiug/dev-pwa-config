@@ -43,8 +43,9 @@ export interface VersionedStoreOptions<T> {
   seed?: () => T;
   /**
    * Copie de côté avant chaque migration (`{clé}.backup-v{n}`). Défaut : `true`.
-   * Si cette copie est refusée, la migration n'est pas écrite : `load()` rend
-   * la donnée migrée, l'original reste en place, et elle rejouera.
+   * Si une copie de côté est refusée, l'original reste sous la clé et AUCUNE
+   * écriture ne le remplace (`save` rend `false`, `import` lève) tant que
+   * la copie n'a pas pu être rangée : chaque écriture la retente d'abord.
    */
   backupBeforeMigrate?: boolean;
   /**

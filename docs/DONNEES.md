@@ -68,9 +68,13 @@ affichait « Enregistré » puis perdait le schéma au rechargement). `save()` r
 donnée qui n'est pas rangée ; et `onWriteError({ key, cause? })` est appelée à
 chaque refus — `save`, migration persistée par `load`, import, copie de côté —
 `key` sans le préfixe du magasin, `cause` seulement si le magasin a levé.
-Une migration dont la copie de côté a été refusée **n'est pas écrite** : elle
-remplacerait le seul exemplaire d'avant. `load()` rend la donnée migrée,
-l'original reste en place, et la migration rejoue au chargement suivant.
+**Sans copie, pas d'écrasement.** Quand une copie de côté est refusée —
+avant une migration, ou avant de rendre le seed sur une donnée illisible —
+l'original reste sous la clé, seul exemplaire. `load()` rend quand même la
+donnée (migrée, ou le seed) ; mais toute écriture de la clé (`save`,
+`import`) retente d'abord la copie, et se refuse si elle est encore refusée
+(`onWriteError` reçoit la clé de la copie). Rendre la place — exporter,
+effacer — lève la garde ; `clear()` aussi.
 L'option est facultative : sans elle, rien ne change.
 
 ```ts
