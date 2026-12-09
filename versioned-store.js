@@ -33,6 +33,16 @@
  *    chargement tant que l'app n'avait pas sauvegardé ; une migration doit
  *    tourner une fois.
  *
+ * L'ÉCRITURE REFUSÉE SE DIT. Toute la famille partage UNE origine
+ * (`mister-guiiug.github.io`), donc UN `localStorage` d'environ 5 Mo : le
+ * quota plein n'a rien de théorique. Constaté sur mister-uwh-tactic le
+ * 09/12/2026 — « Enregistré » à l'écran, le schéma perdu au rechargement.
+ * `save` rendait déjà `false`, mais `import()` et la migration persistée
+ * ignoraient ce retour, et l'app n'avait aucun moyen de l'apprendre sans
+ * tester chaque appel. Désormais : chaque écriture refusée appelle
+ * `onWriteError`, et `import()` lève au lieu de rendre des données qui ne
+ * sont pas rangées.
+ *
  * COMPLÉMENTARITÉ. L'accès au stockage vient de `./storage.js` (`createStore`),
  * qui absorbe déjà les quatre façons dont `localStorage` lève — rien n'est
  * recopié ici. Tout passe par le magasin en JSON : `./backup.js`, qui exporte
@@ -54,10 +64,13 @@ import { createStore } from './storage.js';
  *   validate?: (data: unknown) => unknown,
  *   seed?: () => unknown,
  *   backupBeforeMigrate?: boolean,
+ *   onWriteError?: (event: { key: string, cause?: unknown }) => void,
  * }} options `store` accepte un magasin de `./storage.js` ou un préfixe ;
  *   `migrations` est indexé par version SOURCE, chaque fonction monte d'un
  *   cran ; `validate` rend la donnée (éventuellement réparée) ou lève —
- *   typiquement `schema.parse` de zod, sans que le socle dépende de zod.
+ *   typiquement `schema.parse` de zod, sans que le socle dépende de zod ;
+ *   `onWriteError` est appelée à chaque écriture refusée (clé SANS le
+ *   préfixe du magasin, `cause` quand le magasin a levé).
  */
 export function createVersionedStore(options) {
   const {
@@ -67,6 +80,7 @@ export function createVersionedStore(options) {
     validate = data => data,
     seed,
     backupBeforeMigrate = true,
+    onWriteError,
   } = options;
 
   if (!Number.isInteger(version) || version < 0) {
@@ -101,13 +115,51 @@ export function createVersionedStore(options) {
   };
 
   /**
+   * Une écriture, et son verdict. Échoue si le magasin rend `false` — ce que
+   * fait `./storage.js` quand `setItem` lève (quota, navigation privée) — ou
+   * s'il LÈVE lui-même : un magasin injecté n'a pas promis de ne jamais
+   * lever, et `load()` l'a promis. `onWriteError` est prévenue ; si elle lève
+   * à son tour, c'est ignoré : un toast cassé ne doit pas changer le résultat.
+   *
+   * @param {string} target la clé écrite, sans le préfixe du magasin
+   * @param {() => unknown} attempt
+   * @returns {{ ok: boolean, cause?: unknown }}
+   */
+  const write = (target, attempt) => {
+    /** @type {{ ok: boolean, cause?: unknown }} */
+    let outcome;
+    try {
+      // `!== false` et non `=== true` : un magasin maison qui ne rend rien
+      // écrivait hier sans être compté en échec ; il ne l'est pas davantage.
+      outcome = { ok: attempt() !== false };
+    } catch (cause) {
+      outcome = { ok: false, cause };
+    }
+    if (!outcome.ok && onWriteError) {
+      try {
+        onWriteError(
+          outcome.cause === undefined
+            ? { key: target }
+            : { key: target, cause: outcome.cause }
+        );
+      } catch {
+        /* le signal ne décide pas de l'écriture */
+      }
+    }
+    return outcome;
+  };
+
+  /**
    * La copie de côté, AVANT toute perte possible. Clé déterministe
    * (`{clé}.backup-v{n}` ou `{clé}.backup-illisible`), donc bornée : relire
    * cent fois la même donnée malade n'écrit pas cent copies — c'est ce qui
    * distingue ce filet du `_invalid_${Date.now()}` de miss-badminton, qui
    * pouvait remplir le stockage.
    */
-  const shelter = (raw, tag) => store.setRaw(`${key}.backup-${tag}`, raw);
+  const shelter = (raw, tag) => {
+    const target = `${key}.backup-${tag}`;
+    return write(target, () => store.setRaw(target, raw)).ok;
+  };
 
   /**
    * L'enveloppe, ou `null`. Une valeur d'avant l'enveloppe — les apps ont
@@ -143,8 +195,17 @@ export function createVersionedStore(options) {
     return { v: version, data };
   };
 
-  /** Enveloppe et écrit. `false` si le stockage a refusé. */
-  const save = data => store.set(key, { v: version, data });
+  /** Enveloppe et écrit ; le verdict complet, cause comprise. */
+  const persist = data =>
+    write(key, () => store.set(key, { v: version, data }));
+
+  /**
+   * Enveloppe et écrit. `false` si le stockage a refusé — `onWriteError` est
+   * alors déjà prévenue.
+   *
+   * @param {unknown} data
+   */
+  const save = data => persist(data).ok;
 
   /**
    * Lit, migre, valide. Rend le seed (ou `null` sans seed) quand il n'y a
@@ -201,7 +262,9 @@ export function createVersionedStore(options) {
     }
 
     // Une migration doit tourner UNE fois : l'état migré est écrit tout de
-    // suite, pas au bon vouloir de la première sauvegarde de l'app.
+    // suite, pas au bon vouloir de la première sauvegarde de l'app. Refusée,
+    // l'écriture se signale (`onWriteError`) sans priver l'app de sa donnée :
+    // l'original reste en place, la migration rejouera au prochain chargement.
     if (envelope.v < version) save(data);
     return data;
   };
@@ -243,7 +306,8 @@ export function createVersionedStore(options) {
      * Parse, migre, valide — et n'écrit QUE si tout a réussi : un fichier
      * refusé laisse l'état exactement comme avant. Lève une erreur lisible
      * sinon (l'écran d'import doit pouvoir l'afficher), la cause d'origine en
-     * `cause`.
+     * `cause`. Y compris quand le STOCKAGE refuse l'écriture finale : rendre
+     * la donnée ferait croire à un import réussi que le rechargement défait.
      */
     import(json) {
       let parsed;
@@ -291,7 +355,13 @@ export function createVersionedStore(options) {
           { cause }
         );
       }
-      save(data);
+      const { ok, cause } = persist(data);
+      if (!ok) {
+        throw new Error(
+          'versioned-store: le stockage a refusé l’écriture (plein ou indisponible) — rien n’a été importé',
+          cause === undefined ? undefined : { cause }
+        );
+      }
       return data;
     },
   };
