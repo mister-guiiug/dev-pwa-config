@@ -105,7 +105,7 @@ test('pwa-doctor --fix réduit les dettes figées', async () => {
     const code = await run(['--dir', root, '--fix', '--no-github']);
     assert.ok(typeof code === 'number');
     assert.ok(readFileSync(join(root, '.editorconfig'), 'utf8').length > 0);
-    assert.ok(readFileSync(join(root, '.nvmrc'), 'utf8').includes('26.14'));
+    assert.ok(readFileSync(join(root, '.nvmrc'), 'utf8').includes('26.15'));
     const after = diagnose(root);
     assert.ok(!after.findings.some(f => f.id === 'editorconfig'));
     assert.ok(!after.findings.some(f => f.id === 'nvmrc'));
