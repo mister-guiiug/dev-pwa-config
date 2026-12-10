@@ -1,5 +1,21 @@
 # Changelog
 
+## 6.42.0
+
+### Minor Changes
+
+- 32ceca0: `versioned-store` : l'écriture refusée se dit. Toute la famille partage une origine (`mister-guiiug.github.io`), donc un seul `localStorage` d'environ 5 Mo, et le quota plein n'a rien de théorique : le 09/12/2026, mister-uwh-tactic affichait « Enregistré » puis perdait le schéma au rechargement. `storage.js` (`writeJson`, et donc `Store.set`) rendait déjà `false` quand `setItem` levait, et `save()` transmettait ce booléen ; mais `import()` l'ignorait et rendait des données qui n'étaient pas rangées, la migration persistée par `load()` aussi, et une app n'avait aucun moyen de l'apprendre sans tester chaque appel.
+  
+  - Nouvelle option `onWriteError({ key, cause? })`, appelée à chaque écriture refusée : `save`, migration persistée par `load`, écriture finale d'`import`, copie de côté. `key` est la clé sans le préfixe du magasin (`'data'`, `'data.backup-v1'`) ; `cause` n'est présente que si le magasin a levé. Une exception levée par le rappel est ignorée.
+  - `import()` lève désormais une erreur lisible (« le stockage a refusé l'écriture… rien n'a été importé ») quand l'écriture finale échoue ; l'état d'avant reste intact.
+  - `save()` rend toujours `true` ou `false`, et ne lève plus si un magasin injecté lève : il rend `false` et transmet l'exception en `cause`. `load()` ne lève toujours pas ; une migration non rangée rend la donnée et rejouera au chargement suivant. Et **sans copie, pas d'écrasement** : si une copie de côté est refusée (avant une migration, ou avant de rendre le seed sur une donnée illisible), l'original reste sous la clé, et aucune écriture ne le remplace — `save()` rend `false`, `import()` lève — tant que la copie n'a pas pu être rangée ; chaque écriture la retente d'abord, et `clear()` lève la garde. Avant ce changement, un magasin qui levait sur la copie interrompait `load()` ; un magasin qui rendait `false` laissait écraser l'original.
+  
+  Migration facultative : rien ne change pour l'app qui ignore le retour de `save()`. Celle qui veut prévenir l'utilisateur passe `onWriteError` (un toast, une bannière) ; l'écran d'import, qui attrapait déjà les erreurs d'`import()`, affiche maintenant aussi celle du stockage plein.
+
+### Patch Changes
+
+- 78edc36: Node 26.15.0 par défaut, à la place de 26.14.0 : action `setup-pwa`, workflows réutilisables (`pwa-ci`, `pwa-deploy`, `pwa-lighthouse`, `pwa-worker-deploy`, `npm-publish`), `.nvmrc` du socle, et version conseillée par `pwa-doctor` et `doctor-fix`. Node 26.15.0 embarque le même npm que la 26.14.0 (11.21.3) : la contrainte `npm` du préréglage Renovate ne change pas, et les verrous restent écrits par le npm de la CI.
+
 ## 6.41.1
 
 ### Patch Changes
