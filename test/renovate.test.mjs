@@ -67,7 +67,7 @@ test('Renovate écrit les verrous avec le npm de la CI, pas le dernier npm', () 
   const preset = json('../renovate/default.json');
   const npm = preset.constraints?.npm ?? '';
   assert.match(npm, /^11\.\d+\.\d+$/, 'npm 11, épinglé exact');
-  // Node 26.14.x embarque npm 11.21.3 : les deux bougent ensemble.
+  // Node 26.14 et 26.15 embarquent npm 11.21.3 : les deux bougent ensemble.
   assert.equal(read('../.nvmrc').trim().split('.')[0], '26');
 });
 
