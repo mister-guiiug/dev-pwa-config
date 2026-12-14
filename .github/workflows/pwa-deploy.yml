@@ -322,6 +322,30 @@ jobs:
           echo "urls=$urls" >> "$GITHUB_OUTPUT"
           echo "::notice::URL nouvelles ou modifiées : $urls"
 
+      # Un fichier SEO VIDE ne part jamais en ligne. Relevé du 14/12/2026 :
+      # mister-contrib servait `sitemap.xml` et `llms.txt` à 0 octet, en 200,
+      # derrière un déploiement vert. Un plan de site vide retire l'app de
+      # l'index des plans du hub sans rien signaler. Les fichiers absents ne
+      # sont pas exigés ici : seuls ceux que le build a posés sont contrôlés.
+      - name: Fichiers SEO non vides
+        env:
+          BUILD_DIR: ${{ inputs.build-dir }}
+        run: |
+          echec=0
+          for f in sitemap.xml llms.txt robots.txt seo-state.json; do
+            chemin="$BUILD_DIR/$f"
+            [ -e "$chemin" ] || continue
+            if [ ! -s "$chemin" ]; then
+              echo "::error::$f est vide dans le build : il ne doit pas être publié ainsi."
+              echec=1
+            fi
+          done
+          if [ -s "$BUILD_DIR/sitemap.xml" ] && ! grep -q '<loc>' "$BUILD_DIR/sitemap.xml"; then
+            echo "::error::sitemap.xml ne liste aucune URL (<loc> absent)."
+            echec=1
+          fi
+          exit $echec
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:

@@ -548,3 +548,41 @@ test('keep-alive : la sonde ne lit que sous rest/v1/, sans espace', () => {
   assert.equal(espace.status, 1);
   assert.match(espace.stdout, /ne doit pas contenir d'espace/);
 });
+
+test('un fichier SEO vide fait échouer le build, avant la publication', () => {
+  const deploy = read('pwa-deploy.yml');
+  const etape = deploy.indexOf('name: Fichiers SEO non vides');
+  assert.ok(etape > 0, 'étape absente');
+  assert.ok(
+    etape < deploy.indexOf('name: Upload Pages artifact'),
+    'après la publication'
+  );
+  assert.ok(etape > deploy.indexOf('- name: Build'), 'avant le build');
+  const script = blocLitteral(
+    deploy.slice(etape, deploy.indexOf('name: Upload Pages artifact')),
+    'run'
+  );
+  const jouer = fichiers => {
+    const d = mkdtempSync(join(tmpdir(), 'seo-vide-'));
+    try {
+      for (const [nom, texte] of Object.entries(fichiers))
+        writeFileSync(join(d, nom), texte);
+      return spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, BUILD_DIR: d },
+      });
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  };
+  const plan = '<urlset><url><loc>https://x/</loc></url></urlset>';
+  assert.equal(jouer({ 'sitemap.xml': plan, 'llms.txt': '# X\n' }).status, 0);
+  assert.equal(jouer({}).status, 0, 'un fichier absent n’est pas exigé');
+  const vide = jouer({ 'sitemap.xml': plan, 'llms.txt': '' });
+  assert.equal(vide.status, 1);
+  assert.match(vide.stdout, /::error::llms\.txt est vide/);
+  assert.equal(jouer({ 'sitemap.xml': '' }).status, 1);
+  const sansUrl = jouer({ 'sitemap.xml': '<urlset></urlset>' });
+  assert.equal(sansUrl.status, 1);
+  assert.match(sansUrl.stdout, /aucune URL/);
+});
