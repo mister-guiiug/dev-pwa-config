@@ -553,14 +553,24 @@ test('un fichier SEO vide fait échouer le build, avant la publication', () => {
   const deploy = read('pwa-deploy.yml');
   const etape = deploy.indexOf('name: Fichiers SEO non vides');
   assert.ok(etape > 0, 'étape absente');
-  assert.ok(etape < deploy.indexOf('name: Upload Pages artifact'), 'après la publication');
+  assert.ok(
+    etape < deploy.indexOf('name: Upload Pages artifact'),
+    'après la publication'
+  );
   assert.ok(etape > deploy.indexOf('- name: Build'), 'avant le build');
-  const script = blocLitteral(deploy.slice(etape, deploy.indexOf('name: Upload Pages artifact')), 'run');
+  const script = blocLitteral(
+    deploy.slice(etape, deploy.indexOf('name: Upload Pages artifact')),
+    'run'
+  );
   const jouer = fichiers => {
     const d = mkdtempSync(join(tmpdir(), 'seo-vide-'));
     try {
-      for (const [nom, texte] of Object.entries(fichiers)) writeFileSync(join(d, nom), texte);
-      return spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, BUILD_DIR: d } });
+      for (const [nom, texte] of Object.entries(fichiers))
+        writeFileSync(join(d, nom), texte);
+      return spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: { ...process.env, BUILD_DIR: d },
+      });
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
