@@ -261,6 +261,19 @@ const CHECKS = {
     'Tests, lint et paquet',
     "Commits et fichiers sans signature d'assistant",
   ],
+  // Les deux autres extensions Firefox, sœurs des précédentes : même outillage
+  // (ci.yml et no-ai-attribution.yml copiés de mister-no-noise), donc les deux
+  // mêmes contextes, relevés verts le 15/12/2026 sur mister-no-mixup#3 et
+  // mister-gamemasters-notifs#1. Sans entrée ici, le défaut des PWA leur
+  // exigerait « Format · Lint · Type · Test · Build », qui n'y tourne jamais.
+  'mister-no-mixup': [
+    'Tests, lint et paquet',
+    "Commits et fichiers sans signature d'assistant",
+  ],
+  'mister-gamemasters-notifs': [
+    'Tests, lint et paquet',
+    "Commits et fichiers sans signature d'assistant",
+  ],
   // Bot Agent SDK du parc (self-healing). Pas de PWA : types + validate, et
   // la garde des signatures. À appliquer seulement après que ces jobs ont
   // tourné sur main (sinon le ruleset gèle toutes les PR).
