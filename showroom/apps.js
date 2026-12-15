@@ -1112,6 +1112,25 @@ globalThis.SHOWROOM_APPS = {
       devPort: 5224,
     },
     {
+      id: 'mister-gamemasters-notifs',
+      name: 'Notifs pour Gamemasters',
+      description:
+        'Extension Firefox, non officielle, qui affiche sur le bureau les notifications de thegamemasters.fr (retours en stock, baisses de prix, réponses), pour un ou plusieurs comptes.',
+      descriptionEn:
+        'Unofficial Firefox extension that shows thegamemasters.fr notifications on the desktop (back in stock, price drops, replies), for one or several accounts.',
+      maturity: 'stable',
+      category: 'loisirs',
+      backend: 'local',
+      platform: 'extension',
+      configs: [],
+      repoUrl: 'https://github.com/mister-guiiug/mister-gamemasters-notifs',
+      appUrl:
+        'https://addons.mozilla.org/firefox/addon/gamemasters-notifs@mister-guiiug/',
+      iconUrl:
+        'https://mister-guiiug.github.io/icones/mister-gamemasters-notifs.svg',
+      devPort: 5226,
+    },
+    {
       id: 'mister-quota',
       name: 'Mister Quota',
       description:

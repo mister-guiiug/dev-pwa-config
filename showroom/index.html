@@ -3395,9 +3395,9 @@
                 <th scope="row" data-i18n="stack.db.local.name">Local-first</th>
                 <td>
                   <span data-i18n="stack.db.local.apps"
-                    >11 apps — badminton, contraction, devises, dice, genius,
-                    cim10, arcade, contrib, uwh-tactic, no-noise,
-                    no-prices</span
+                    >12 apps — badminton, contraction, devises, dice, genius,
+                    cim10, arcade, contrib, uwh-tactic, no-noise, no-prices,
+                    gamemasters-notifs</span
                   >
                 </td>
                 <td data-i18n="stack.db.local.features">
@@ -3788,9 +3788,9 @@
          `defer` s'exécute dans l'ordre du document, et le module
          `showroom.js`, différé lui aussi, vient après : il les trouve
          chargés. -->
-    <script defer src="themes.js?v=e4f090c72f"></script>
+    <script defer src="themes.js?v=3e1a117af1"></script>
     <!-- Miroir engendré de `apps-catalog.js` (`npm run sync`). -->
-    <script defer src="apps.js?v=e8b2a788d3"></script>
+    <script defer src="apps.js?v=b290f5f881"></script>
     <!-- Relevé nocturne de l'état des dépôts (workflow `showroom-metrics.yml`).
          Vide tant qu'il n'est pas passé : la vitrine n'affiche alors aucune
          mesure, et c'est un état valide, pas une panne. -->
@@ -3798,11 +3798,11 @@
     <!-- Relevé local d'adoption (symbole → N apps). Engendré par
          `node scripts/measure-adoption.mjs --write` ; vide tant qu'il n'a pas
          tourné — la carte d'adoption reste alors masquée. -->
-    <script defer src="adoption.js?v=f1be846020"></script>
+    <script defer src="adoption.js?v=11b56c1c5d"></script>
     <script defer src="snippets.js?v=cb92430cdb"></script>
     <script defer src="catalogue.js?v=a533d42d83"></script>
     <script defer src="screenshots.js?v=e85c95abb4"></script>
-    <script defer src="i18n.js?v=a75252f403"></script>
+    <script defer src="i18n.js?v=92b9006dc6"></script>
     <script type="module" src="showroom.js?v=36ce0d9180"></script>
   </body>
 </html>

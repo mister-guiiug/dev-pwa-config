@@ -926,6 +926,59 @@ export const FAMILY_THEMES = [
   },
 
   {
+    id: 'mister-gamemasters-notifs',
+    name: 'Notifs pour Gamemasters',
+    tagline:
+      'Cloche sur violet et rose, pastille jaune ; popup aux couleurs des menus de Firefox.',
+    // La MARQUE vient de l’icône (`extension/icons/icone.svg`) : dégradé
+    // #7c4dff → #d6336c, pastille #ffc933. Le popup, lui, reprend les menus
+    // de Firefox (`extension/src/popup.css`) : fonds, textes, séparateurs et
+    // `--attention` en sont relevés ; son bleu `--accent` #0061e0 est celui de
+    // Firefox, pas de l’extension, et n’est pas retenu. En sombre, le violet
+    // et le rose de l’icône tombent à ~2:1 sur #42414d : éclaircis (#a88bff,
+    // #f06595), comme Sans bruit passe de #7c3aed à #9a6bff. La pastille
+    // #ffc933 est trop claire sur blanc : en clair, l’ambre #b45309 de la
+    // famille. Le vert #0a7d32 des sœurs ne tient pas la pastille « stable »
+    // sur ce gris (3,9:1) : en sombre, un vert clair.
+    schemes: ['light', 'dark'],
+    attribute: 'data-theme',
+    fontDisplay: null,
+    radius: '0.25rem',
+    light: {
+      bg: '#ffffff',
+      surface: '#ffffff',
+      surface2: '#f0f0f4',
+      text: '#15141a',
+      textSoft: '#5b5b66',
+      border: '#e0e0e6',
+      primary: '#7c4dff',
+      primaryContrast: '#ffffff',
+      primarySoft: '#f3f0ff',
+      accent: '#d6336c',
+      success: '#0a7d32',
+      warning: '#b45309',
+      danger: '#d70022',
+      info: '#7c4dff',
+    },
+    dark: {
+      bg: '#42414d',
+      surface: '#42414d',
+      surface2: '#2b2a33',
+      text: '#fbfbfe',
+      textSoft: '#cfcfd8',
+      border: '#5b5b66',
+      primary: '#a88bff',
+      primaryContrast: '#15141a',
+      primarySoft: '#2e2540',
+      accent: '#f06595',
+      success: '#54ffbd',
+      warning: '#ffc933',
+      danger: '#ff848b',
+      info: '#a88bff',
+    },
+  },
+
+  {
     id: 'mister-quota',
     name: 'Mister Quota',
     tagline: 'Ardoise froide et bleu ciel — application desktop, sombre seule.',
