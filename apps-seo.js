@@ -308,6 +308,19 @@ export const APP_SEO = Object.freeze(
           'Aucune donnée collectée : réglages dans Firefox',
         ],
       },
+      'mister-gamemasters-notifs': {
+        // `_locales/` fr et en : nom, description et bouton de la barre
+        // d’outils. Le popup, lui, est en français, comme le site qu’il lit.
+        languages: ['fr', 'en'],
+        features: [
+          'Notifications de bureau : retours en stock, baisses de prix, réponses',
+          'Plusieurs comptes, un par conteneur Firefox',
+          'Choix alertes ou commentaires, compte par compte',
+          'Heures calmes : rien la nuit, tout au réveil',
+          'Au clic, directement chez le marchand de l’alerte',
+          'Aucune donnée collectée : tout reste dans Firefox',
+        ],
+      },
       'mister-quota': {
         languages: ['fr'],
         features: [

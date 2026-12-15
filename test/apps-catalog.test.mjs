@@ -205,7 +205,7 @@ test('chaque app a un domaine ; la plateforme vaut `web` par défaut', () => {
     assert.ok(a.category, `${a.id}: domaine manquant`);
   }
   assert.equal(byId('miss-carbook').platform, 'web');
-  // Hors PWA : l'app Electron et les deux extensions Firefox (AMO).
+  // Hors PWA : l'app Electron et les trois extensions Firefox (AMO).
   const desktop = FAMILY_APPS.filter(a => a.platform === 'desktop');
   assert.deepEqual(
     desktop.map(a => a.id),
@@ -213,9 +213,25 @@ test('chaque app a un domaine ; la plateforme vaut `web` par défaut', () => {
   );
   const extensions = FAMILY_APPS.filter(a => a.platform === 'extension');
   assert.deepEqual(extensions.map(a => a.id).sort(), [
+    'mister-gamemasters-notifs',
     'mister-no-noise',
     'mister-no-prices',
   ]);
+});
+
+// L'id AMO d'une extension n'est pas toujours celui du dépôt : un id gecko ne
+// se renomme pas. Notifs pour Gamemasters existe sur AMO sous
+// `gamemasters-notifs@mister-guiiug`, sans le préfixe `mister-` du dépôt ;
+// une fiche construite depuis l'id du catalogue mènerait à une page vide.
+test('la fiche AMO suit l’id gecko, pas le nom du dépôt', () => {
+  assert.equal(
+    byId('mister-gamemasters-notifs').appUrl,
+    'https://addons.mozilla.org/firefox/addon/gamemasters-notifs@mister-guiiug/'
+  );
+  assert.equal(
+    byId('mister-no-prices').appUrl,
+    'https://addons.mozilla.org/firefox/addon/mister-no-price@mister-guiiug/'
+  );
 });
 
 test('la persistance non relevée reste vide plutôt qu’inventée', () => {
@@ -331,7 +347,7 @@ test('countBy regroupe les valeurs absentes sous la clé vide', () => {
   );
   assert.equal(parBackend[''], 1, 'la persistance non relevée est comptée');
   assert.equal(countBy('platform').desktop, 1);
-  assert.equal(countBy('platform').extension, 2);
+  assert.equal(countBy('platform').extension, 3);
 });
 
 /* ── Miroir du showroom ────────────────────────────────────────────────── */

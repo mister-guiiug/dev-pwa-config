@@ -1175,6 +1175,7 @@ const DEV_PORTS = {
   'mister-no-noise': 5223,
   'mister-no-prices': 5224,
   'miss-bonus-quest': 5225,
+  'mister-gamemasters-notifs': 5226,
   'miss-holi-voyage': 5219,
   'miss-lookhouse': 5214,
   'mister-molkky': 5215,
@@ -1559,6 +1560,29 @@ export const FAMILY_APPS = [
       appUrl: amoUrl('mister-no-price@mister-guiiug'),
       iconUrl: iconeExtension('mister-no-prices'),
       category: 'outils',
+      backend: 'local',
+      platform: 'extension',
+    }
+  ),
+  app(
+    'mister-gamemasters-notifs',
+    'Notifs pour Gamemasters',
+    'Extension Firefox, non officielle, qui affiche sur le bureau les notifications de thegamemasters.fr (retours en stock, baisses de prix, réponses), pour un ou plusieurs comptes.',
+    'stable',
+    // Extension Firefox (AMO) : pas de PWA. L’id AMO n’a PAS le préfixe
+    // `mister-` du dépôt : l’extension est enregistrée sous
+    // `gamemasters-notifs@mister-guiiug`, et un id gecko ne se renomme pas.
+    // `loisirs` : suivre des bons plans n’est ni un outil métier ni un jeu.
+    // `local` : aucun serveur propre ; elle ne parle qu’à thegamemasters.fr,
+    // avec la session de l’utilisateur, et garde ses réglages dans
+    // `storage.local`. La description dit « non officielle » : aucun lien
+    // avec le site.
+    {
+      descriptionEn:
+        'Unofficial Firefox extension that shows thegamemasters.fr notifications on the desktop (back in stock, price drops, replies), for one or several accounts.',
+      appUrl: amoUrl('gamemasters-notifs@mister-guiiug'),
+      iconUrl: iconeExtension('mister-gamemasters-notifs'),
+      category: 'loisirs',
       backend: 'local',
       platform: 'extension',
     }

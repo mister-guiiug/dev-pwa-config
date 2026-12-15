@@ -20,7 +20,7 @@
 globalThis.SHOWROOM_ADOPTION = {
   generatedAt: '2026-11-17T22:46:53.984Z',
   measured: 22,
-  total: 28,
+  total: 29,
   apps: {
     'miss-badminton': {
       symbols: [
