@@ -1115,6 +1115,14 @@ visiteur reçoit :
    - **aucune violation CSP** appliquée (le mode report-only ne compte pas) ;
    - **aucune requête de même origine en échec** (≥ 400).
 
+**Un 5xx passager se rejoue.** GitHub Pages répond parfois 503 sur un fichier
+juste après la publication, alors que le site est complet. Quand un 5xx de même
+origine est seul en cause, la page est rouverte dans un navigateur neuf, au bout
+de 30 s puis de 60 s, trois visites au plus. S'il disparaît, le run est vert et
+le nomme en avertissement ; s'il persiste, le run est rouge. Un 404, une
+violation CSP ou une app qui ne monte pas sans 5xx échouent dès la première
+visite.
+
 Un échec rend le run rouge, et GitHub prévient. Le détail est dans le résumé du
 run et dans l'artefact `verification-apres-deploiement` (capture, rapport
 JSON). La visite est **en lecture seule** : l'analytique, la création de session
