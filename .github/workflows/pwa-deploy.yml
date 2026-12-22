@@ -28,7 +28,8 @@
 # Chaque fois, c'est un audit ou le hasard qui l'a vu. Le job attend que
 # `version.json` porte le commit déployé, puis ouvre la page dans Chromium et
 # exige trois choses : React a monté, aucune violation CSP, aucune requête de
-# même origine en échec. Un échec rend le run rouge, et GitHub prévient.
+# même origine en échec. Un échec rend le run rouge, et GitHub prévient ; seul
+# un 5xx passager de l'hébergement a droit à deux autres visites.
 # `verify: false` l'éteint.
 name: Reusable PWA Deploy
 
@@ -392,6 +393,14 @@ jobs:
   #          chez miss-arcade.
   #        - Aucune requête de même origine en échec (≥ 400) : un morceau
   #          introuvable, un manifeste ou une icône cassés.
+  #      UN 5xx DE L'HÉBERGEMENT SE REJOUE. Le 22/12/2026, miss-genius et
+  #      mister-qowa ont rougi sur un seul 503 de GitHub Pages juste après la
+  #      publication ; le même fichier répondait 200 quelques minutes plus
+  #      tard. Quand un 5xx de même origine est seul en cause, la page est
+  #      donc rouverte dans un navigateur neuf, trois visites au plus. S'il
+  #      disparaît, il reste un avertissement ; s'il persiste, le run est
+  #      rouge. Un 404, une violation CSP ou une app qui ne monte pas sans
+  #      5xx échouent dès la première visite.
   #      La visite est EN LECTURE SEULE, comme la sonde du 07/11 qui l'a
   #      précédée sur vingt-deux apps : l'analytique (PostHog, GA, Sentry), la
   #      création de session (Firebase Auth, `/auth/v1/signup|token|otp`) et
@@ -535,11 +544,12 @@ jobs:
         env:
           SELECTEUR: ${{ inputs.verify-selector }}
           SORTIE: ${{ runner.temp }}/verification/sortie
-          # MONTAGE_S, OBSERVATION_S : délais en secondes (30 et 5), que les
+          # MONTAGE_S, OBSERVATION_S, REPRISE_S : délais en secondes (30, 5 et 30), que les
           # tests du socle raccourcissent.
           VERIFIER_JS: |
-            import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+            import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
             import { join } from 'node:path';
+            import { setTimeout as attendre } from 'node:timers/promises';
             import { chromium } from 'playwright';
 
             const site = new URL(process.env.URL_SITE);
@@ -552,6 +562,10 @@ jobs:
             };
             const MONTAGE = secondes('MONTAGE_S', 30);
             const OBSERVATION = secondes('OBSERVATION_S', 5);
+            // Trois visites au plus : 30 s puis 60 s d'attente entre elles.
+            const ESSAIS = 3;
+            const REPRISE = secondes('REPRISE_S', 30);
+            const CAPTURE = join(sortie, 'page.png');
             const TITRE = 'Vérification après déploiement';
             const SERVI = '[data-dwc="served-content"]';
             mkdirSync(sortie, { recursive: true });
@@ -582,128 +596,157 @@ jobs:
             const SESSION = /identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|\/auth\/v1\/(signup|token|otp|magiclink)/;
             const LECTURE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-            const violations = new Map();
-            const cspConsole = new Set();
-            const echecs = new Set();
-            const avertissements = new Set();
-            const erreurs = [];
-
-            const navigateur = await chromium.launch();
-            try {
-              const contexte = await navigateur.newContext({ serviceWorkers: 'block', locale: 'fr-FR' });
-              await contexte.route('**/*', route => {
-                const requete = route.request();
-                const url = requete.url();
-                if (memeOrigine(url)) return route.continue();
-                let hote = '';
-                try {
-                  hote = new URL(url).hostname;
-                } catch {
-                  return route.continue();
-                }
-                if (ANALYTIQUE.test(hote) || SESSION.test(url) || !LECTURE.has(requete.method()))
-                  return route.abort('blockedbyclient');
-                return route.continue();
-              });
-              await contexte.exposeBinding('__dwcViolationCsp', (_source, v) => {
-                const cle = `${v?.directive} ${v?.bloque}`;
-                if (!violations.has(cle)) violations.set(cle, v);
-              });
-              await contexte.addInitScript(() => {
-                document.addEventListener(
-                  'securitypolicyviolation',
-                  e => {
-                    if (e.disposition === 'report') return;
-                    globalThis.__dwcViolationCsp?.({
-                      directive: e.effectiveDirective || e.violatedDirective,
-                      bloque: e.blockedURI || '',
-                    });
-                  },
-                  true
-                );
-              });
-
-              const page = await contexte.newPage();
-              page.on('console', m => {
-                if (m.type() !== 'error') return;
-                const t = m.text();
-                if (/Content Security Policy/i.test(t) && !/^\s*\[Report Only\]/i.test(t))
-                  cspConsole.add(t.replace(/https?:\/\/[^\s'"]+/g, court).slice(0, 240));
-              });
-              page.on('pageerror', e => avertissements.add(`exception non rattrapée : ${message(e)}`));
-              page.on('response', r => {
-                if (r.status() >= 400 && memeOrigine(r.url())) echecs.add(`HTTP ${r.status()} ${court(r.url())}`);
-              });
-              page.on('requestfailed', r => {
-                const raison = r.failure()?.errorText ?? '';
-                if (/BLOCKED_BY_CLIENT|blockedbyclient|ERR_ABORTED/i.test(raison)) return;
-                if (memeOrigine(r.url())) avertissements.add(`requête de même origine interrompue : ${court(r.url())} (${raison})`);
-              });
-
-              // La requête contourne le cache du CDN, qui servirait l'ancien `index.html`.
-              const visite = new URL(site);
-              visite.searchParams.set('dwc-verification', (process.env.SHA || String(Date.now())).slice(0, 12));
+            // Une visite, avec un navigateur et des relevés NEUFS : rien d'un essai
+            // raté ne déteint sur le suivant.
+            const visiter = async essai => {
+              const violations = new Map();
+              const cspConsole = new Set();
+              const echecs = new Set();
+              const avertissements = new Set();
+              const erreurs = [];
               let statut = 0;
+              rmSync(CAPTURE, { force: true });
+
+              const navigateur = await chromium.launch();
               try {
-                const reponse = await page.goto(visite.href, { waitUntil: 'load', timeout: 60_000 });
-                statut = reponse ? reponse.status() : 0;
-                if (!statut || statut >= 400) erreurs.push(`la page répond ${statut ? `HTTP ${statut}` : 'sans réponse'} : ${site.href}`);
-              } catch (e) {
-                erreurs.push(`la page ne s'ouvre pas : ${message(e)}`);
-              }
-
-              if (!erreurs.length) {
-                let monte = false;
-                let raison = '';
-                try {
-                  if (selecteur) {
-                    await page.locator(selecteur).first().waitFor({ state: 'visible', timeout: MONTAGE });
-                    await page.waitForFunction(s => !document.querySelector(s), SERVI, { timeout: MONTAGE });
-                  } else {
-                    await page.waitForFunction(
-                      s => {
-                        if (document.querySelector(s)) return false;
-                        const racine = el => el.childElementCount > 0 && Object.keys(el).some(k => k.startsWith('__reactContainer$'));
-                        return [...document.querySelectorAll('body [id]')].some(racine) || [...document.querySelectorAll('body, body *')].some(racine);
-                      },
-                      SERVI,
-                      { timeout: MONTAGE, polling: 250 }
-                    );
+                const contexte = await navigateur.newContext({ serviceWorkers: 'block', locale: 'fr-FR' });
+                await contexte.route('**/*', route => {
+                  const requete = route.request();
+                  const url = requete.url();
+                  if (memeOrigine(url)) return route.continue();
+                  let hote = '';
+                  try {
+                    hote = new URL(url).hostname;
+                  } catch {
+                    return route.continue();
                   }
-                  monte = true;
+                  if (ANALYTIQUE.test(hote) || SESSION.test(url) || !LECTURE.has(requete.method()))
+                    return route.abort('blockedbyclient');
+                  return route.continue();
+                });
+                await contexte.exposeBinding('__dwcViolationCsp', (_source, v) => {
+                  const cle = `${v?.directive} ${v?.bloque}`;
+                  if (!violations.has(cle)) violations.set(cle, v);
+                });
+                await contexte.addInitScript(() => {
+                  document.addEventListener(
+                    'securitypolicyviolation',
+                    e => {
+                      if (e.disposition === 'report') return;
+                      globalThis.__dwcViolationCsp?.({
+                        directive: e.effectiveDirective || e.violatedDirective,
+                        bloque: e.blockedURI || '',
+                      });
+                    },
+                    true
+                  );
+                });
+
+                const page = await contexte.newPage();
+                page.on('console', m => {
+                  if (m.type() !== 'error') return;
+                  const t = m.text();
+                  if (/Content Security Policy/i.test(t) && !/^\s*\[Report Only\]/i.test(t))
+                    cspConsole.add(t.replace(/https?:\/\/[^\s'"]+/g, court).slice(0, 240));
+                });
+                page.on('pageerror', e => avertissements.add(`exception non rattrapée : ${message(e)}`));
+                page.on('response', r => {
+                  if (r.status() >= 400 && memeOrigine(r.url())) echecs.add(`HTTP ${r.status()} ${court(r.url())}`);
+                });
+                page.on('requestfailed', r => {
+                  const raison = r.failure()?.errorText ?? '';
+                  if (/BLOCKED_BY_CLIENT|blockedbyclient|ERR_ABORTED/i.test(raison)) return;
+                  if (memeOrigine(r.url())) avertissements.add(`requête de même origine interrompue : ${court(r.url())} (${raison})`);
+                });
+
+                // La requête contourne le cache du CDN, qui servirait l'ancien `index.html`.
+                const adresse = new URL(site);
+                adresse.searchParams.set('dwc-verification', `${(process.env.SHA || String(Date.now())).slice(0, 12)}${essai > 1 ? `-${essai}` : ''}`);
+                            try {
+                  const reponse = await page.goto(adresse.href, { waitUntil: 'load', timeout: 60_000 });
+                  statut = reponse ? reponse.status() : 0;
+                  if (!statut || statut >= 400) erreurs.push(`la page répond ${statut ? `HTTP ${statut}` : 'sans réponse'} : ${site.href}`);
                 } catch (e) {
-                  raison = message(e);
+                  erreurs.push(`la page ne s'ouvre pas : ${message(e)}`);
                 }
 
-                if (monte) {
-                  // Ce qui part APRÈS le premier rendu : les morceaux paresseux, la
-                  // première lecture d'un backend — c'est là que la CSP mord.
-                  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-                  await page.waitForTimeout(OBSERVATION);
-                } else {
-                  const etat = await page
-                    .evaluate(s => ({
-                      servi: !!document.querySelector(s),
-                      texte: (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
-                    }), SERVI)
-                    .catch(() => ({ servi: false, texte: '' }));
-                  const pourquoi = etat.servi
-                    ? 'le contenu servi aux robots est toujours là, React ne l’a pas remplacé'
-                    : selecteur
-                      ? `le sélecteur « ${selecteur} » n'est pas visible`
-                      : 'aucune racine React n’a rendu d’élément';
-                  erreurs.push(`l'app n'a pas monté en ${MONTAGE / 1000} s : ${pourquoi}. ${raison}`.trim());
-                  if (etat.texte) avertissements.add(`texte de la page : « ${etat.texte} »`);
+                if (!erreurs.length) {
+                  let monte = false;
+                  let raison = '';
+                  try {
+                    if (selecteur) {
+                      await page.locator(selecteur).first().waitFor({ state: 'visible', timeout: MONTAGE });
+                      await page.waitForFunction(s => !document.querySelector(s), SERVI, { timeout: MONTAGE });
+                    } else {
+                      await page.waitForFunction(
+                        s => {
+                          if (document.querySelector(s)) return false;
+                          const racine = el => el.childElementCount > 0 && Object.keys(el).some(k => k.startsWith('__reactContainer$'));
+                          return [...document.querySelectorAll('body [id]')].some(racine) || [...document.querySelectorAll('body, body *')].some(racine);
+                        },
+                        SERVI,
+                        { timeout: MONTAGE, polling: 250 }
+                      );
+                    }
+                    monte = true;
+                  } catch (e) {
+                    raison = message(e);
+                  }
+
+                  if (monte) {
+                    // Ce qui part APRÈS le premier rendu : les morceaux paresseux, la
+                    // première lecture d'un backend — c'est là que la CSP mord.
+                    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+                    await page.waitForTimeout(OBSERVATION);
+                  } else {
+                    const etat = await page
+                      .evaluate(s => ({
+                        servi: !!document.querySelector(s),
+                        texte: (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
+                      }), SERVI)
+                      .catch(() => ({ servi: false, texte: '' }));
+                    const pourquoi = etat.servi
+                      ? 'le contenu servi aux robots est toujours là, React ne l’a pas remplacé'
+                      : selecteur
+                        ? `le sélecteur « ${selecteur} » n'est pas visible`
+                        : 'aucune racine React n’a rendu d’élément';
+                    erreurs.push(`l'app n'a pas monté en ${MONTAGE / 1000} s : ${pourquoi}. ${raison}`.trim());
+                    if (etat.texte) avertissements.add(`texte de la page : « ${etat.texte} »`);
+                  }
                 }
+
+                if (erreurs.length || violations.size || cspConsole.size || echecs.size)
+                  await page.screenshot({ path: CAPTURE }).catch(() => {});
+              } catch (e) {
+                erreurs.push(`vérification interrompue : ${message(e)}`);
+              } finally {
+                await navigateur.close().catch(() => {});
               }
+              // Se rejoue : un 5xx de l'hébergement, seul en cause. Une app qui n'a pas
+              // monté à côté d'un 5xx peut en être la suite ; un 404 ou une violation
+              // CSP, jamais. Si la page ELLE-MÊME répond 5xx, ce qu'on a relevé est la
+              // page d'erreur de l'hébergeur, pas le site.
+              const pannes = new Set([...echecs].filter(e => /^HTTP 5/.test(e)));
+              const pageEnPanne = statut >= 500;
+              if (pageEnPanne) pannes.add(`HTTP ${statut} ${court(site.href)}`);
+              const certain = violations.size || cspConsole.size || (statut >= 400 && !pageEnPanne) || [...echecs].some(e => !pannes.has(e));
+              return { violations, cspConsole, echecs, avertissements, erreurs, pannes, rejouable: pannes.size > 0 && (pageEnPanne || !certain) };
+            };
 
-              if (erreurs.length || violations.size || cspConsole.size || echecs.size)
-                await page.screenshot({ path: join(sortie, 'page.png') }).catch(() => {});
-            } catch (e) {
-              erreurs.push(`vérification interrompue : ${message(e)}`);
-            } finally {
-              await navigateur.close().catch(() => {});
+            let essai = 1;
+            let visite = await visiter(essai);
+            const vues = new Set(visite.pannes);
+            while (visite.rejouable && essai < ESSAIS) {
+              console.log(`Essai ${essai} sur ${ESSAIS} : ${[...visite.pannes].join(', ')}. Nouvelle visite dans ${(REPRISE * essai) / 1000} s.`);
+              await attendre(REPRISE * essai);
+              visite = await visiter(++essai);
+              for (const p of visite.pannes) vues.add(p);
             }
+            const { violations, cspConsole, echecs, erreurs } = visite;
+            // Un 5xx disparu ne rend pas rouge, mais il ne se tait pas non plus.
+            const avertissements = new Set([...vues].filter(p => !visite.pannes.has(p)).map(p => `réponse passagère, disparue à l'essai ${essai} : ${p}`));
+            if (visite.rejouable) avertissements.add(`l'échec persiste après ${ESSAIS} essais.`);
+            for (const a of visite.avertissements) avertissements.add(a);
 
             // La console ne sert que de second filet : un worker n'émet pas l'événement
             // dans la page, mais Chromium y journalise le refus.

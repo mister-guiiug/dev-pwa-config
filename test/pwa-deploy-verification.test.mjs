@@ -303,11 +303,15 @@ test('attente : un site qui répond 5xx jusqu’au bout fait échouer', async ()
  */
 const FAUX_PLAYWRIGHT = `
 import { appendFileSync } from 'node:fs';
-const sc = JSON.parse(process.env.FAUX_SCENARIO);
+const tous = JSON.parse(process.env.FAUX_SCENARIO);
+let sc = tous;
+let lances = 0;
 const noter = fait => appendFileSync(process.env.FAUX_JOURNAL, JSON.stringify(fait) + '\\n');
 const delai = () => { throw new Error('page.waitForFunction: Timeout 1ms exceeded.'); };
 export const chromium = {
   async launch() {
+    // Un navigateur par essai : \`essais[n]\` précise le scénario du n-ième.
+    sc = { ...tous, ...tous.essais?.[lances++] };
     return {
       async close() {},
       async newContext(options) {
@@ -379,6 +383,7 @@ async function visiter(scenario, env = {}) {
         SORTIE: join(dossier, 'sortie'),
         FAUX_SCENARIO: JSON.stringify({ monte: true, ...scenario }),
         FAUX_JOURNAL: journal,
+        REPRISE_S: '0',
         ...env,
       },
     });
@@ -590,4 +595,92 @@ test('visite : au-delà de neuf écarts, le compte, et le détail dans verificat
     /… et 3 autre\(s\) écart\(s\), cf\. verification\.json\./
   );
   assert.equal(r.rapport.erreurs.length, 12);
+});
+
+/* ── Les 5xx passagers de l'hébergement ───────────────────────────────── */
+
+const PANNE = { reponses: [{ url: `${SITE}assets/router.js`, status: 503 }] };
+const SAIN = { reponses: [{ url: `${SITE}assets/router.js`, status: 200 }] };
+const visites = r => r.faits.filter(f => f.goto).map(f => f.goto);
+
+test('visite : un 503 passager se rejoue, et finit vert en le signalant', async () => {
+  const r = await visiter({ essais: [PANNE, SAIN] });
+  assert.equal(r.code, 0, r.sortie);
+  // Un essai neuf contourne le cache du CDN lui aussi.
+  assert.deepEqual(visites(r), [
+    `${SITE}?dwc-verification=abcdef012345`,
+    `${SITE}?dwc-verification=abcdef012345-2`,
+  ]);
+  assert.deepEqual(r.rapport.erreurs, []);
+  assert.match(
+    r.sortie,
+    /::warning title=Vérification après déploiement::réponse passagère, disparue à l'essai 2 : HTTP 503 \/miss-x\/assets\/router\.js\n/
+  );
+});
+
+test('visite : un 503 qui a empêché le montage, ou touché la page, se rejoue aussi', async () => {
+  const montage = await visiter({
+    essais: [{ ...PANNE, monte: false, servi: true }, SAIN],
+  });
+  assert.equal(montage.code, 0, montage.sortie);
+  assert.equal(visites(montage).length, 2);
+
+  // La page d'erreur de l'hébergeur a sa propre CSP : ses refus ne disent rien
+  // de l'app.
+  const refus = [{ directive: 'script-src-elem', bloque: 'inline' }];
+  const page = await visiter({
+    essais: [{ statut: 503, violations: refus }, {}],
+  });
+  assert.equal(page.code, 0, page.sortie);
+  assert.equal(visites(page).length, 2);
+});
+
+test('visite : un 5xx qui persiste échoue après trois essais', async () => {
+  const r = await visiter(PANNE);
+  assert.equal(r.code, 1, r.sortie);
+  assert.equal(visites(r).length, 3);
+  assert.deepEqual(r.rapport.erreurs, [
+    'requête de même origine en échec : HTTP 503 /miss-x/assets/router.js',
+  ]);
+  assert.match(r.sortie, /::warning [^\n]*l'échec persiste après 3 essais/);
+});
+
+test('visite : un défaut certain échoue du premier coup, même à côté d’un 503', async () => {
+  const absent = { url: `${SITE}assets/a.js`, status: 404 };
+  const certains = {
+    404: { reponses: [absent] },
+    '404 et 503': { reponses: [absent, ...PANNE.reponses] },
+    'CSP et 503': {
+      ...PANNE,
+      violations: [{ directive: 'script-src-elem', bloque: 'inline' }],
+    },
+    'CSP en console et 503': {
+      ...PANNE,
+      consoles: ['Refused by the Content Security Policy directive'],
+    },
+    'page en 404': { statut: 404 },
+    'page injoignable': { gotoErreur: 'net::ERR_NAME_NOT_RESOLVED' },
+    'pas de montage, sans 5xx': { monte: false },
+  };
+  for (const [nom, defaut] of Object.entries(certains)) {
+    // Le second essai serait sain : rejouer masquerait le défaut.
+    const r = await visiter({ essais: [defaut, SAIN] });
+    assert.equal(r.code, 1, `${nom} : ${r.sortie}`);
+    assert.equal(visites(r).length, 1, nom);
+  }
+});
+
+test('visite : un défaut certain apparu en rejouant arrête les essais', async () => {
+  const r = await visiter({
+    essais: [
+      PANNE,
+      { reponses: [{ url: `${SITE}assets/a.js`, status: 404 }] },
+      SAIN,
+    ],
+  });
+  assert.equal(r.code, 1, r.sortie);
+  assert.equal(visites(r).length, 2);
+  assert.deepEqual(r.rapport.erreurs, [
+    'requête de même origine en échec : HTTP 404 /miss-x/assets/a.js',
+  ]);
 });
