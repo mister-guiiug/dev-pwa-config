@@ -1,5 +1,20 @@
 # Changelog
 
+## 6.43.0
+
+### Minor Changes
+
+- 86ed9f1: `apps-catalog` : **Notifs pour Gamemasters** (`mister-gamemasters-notifs`) rejoint `FAMILY_APPS`, troisième extension Firefox du catalogue. Extension non officielle qui affiche sur le bureau les notifications de thegamemasters.fr. Fiche Modules Firefox sous son id gecko `gamemasters-notifs@mister-guiiug` (sans le préfixe `mister-` du dépôt), icône servie par le hub, catégorie `loisirs`, backend `local`, maturité `stable`, port de développement 5226. Palette tirée de l'icône et des menus de Firefox (`themes`), langues et fonctions (`apps-seo`).
+  
+  Aucune rupture pour les apps consommatrices : l'extension paraît dans « Nos autres applications » à la montée suivante du socle, sans autre geste.
+
+### Patch Changes
+
+- Valeurs par défaut des workflows réutilisables : CLI Supabase 3.7.0 au lieu de 3.5.0 (action `supabase-migrate`, `pwa-supabase-migrate.yml`, `pwa-supabase-test.yml`), et Playwright 1.66.1 au lieu de 1.65.2 pour la vérification du site en ligne (`pwa-deploy.yml`, `verify-playwright-version`).
+- 82f9840: `pwa-deploy.yml` : le build échoue avant la publication si `sitemap.xml`, `llms.txt`, `robots.txt` ou `seo-state.json` est vide, ou si `sitemap.xml` ne contient aucune URL. Relevé du 14/12 : mister-contrib servait un plan de site et un `llms.txt` à 0 octet derrière un déploiement vert.
+- 575dd32: Node 26.15.1 par défaut, à la place de 26.15.0 : action `setup-pwa`, workflows réutilisables (`pwa-ci`, `pwa-deploy`, `pwa-lighthouse`, `pwa-worker-deploy`, `npm-publish`), `.nvmrc` du socle, et version conseillée par `pwa-doctor` et `doctor-fix`. Node 26.15.1 embarque le même npm que la 26.15.0 (11.21.3) : la contrainte `npm` du préréglage Renovate ne change pas, et les verrous restent écrits par le npm de la CI.
+- 7196103: `pwa-deploy.yml` : la vérification du site en ligne rejoue un 5xx passager de l'hébergement au lieu de rougir au premier. Quand un 5xx de même origine est seul en cause, la page est rouverte dans un navigateur neuf, trois visites au plus (30 s puis 60 s d'attente). S'il disparaît, il reste un avertissement ; s'il persiste, le run échoue. Un 404, une violation CSP ou une app qui ne monte pas sans 5xx échouent toujours dès la première visite.
+
 ## 6.42.0
 
 ### Minor Changes
