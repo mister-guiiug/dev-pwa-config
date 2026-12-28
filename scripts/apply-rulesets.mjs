@@ -274,6 +274,14 @@ const CHECKS = {
     'Tests, lint et paquet',
     "Commits et fichiers sans signature d'assistant",
   ],
+  // Le compagnon Windows de mister-no-mixup : un exécutable .NET (NativeAOT), pas
+  // une PWA ni une extension. Sa CI et la garde des signatures, relevées vertes le
+  // 28/12/2026 sur sa PR #1. « Analyser » (CodeQL) tourne aussi, sans être exigé,
+  // comme chez ses sœurs. Apostrophe DROITE (U+0027) dans le second.
+  'mister-no-mixup-router': [
+    'Compilation et tests',
+    "Commits et fichiers sans signature d'assistant",
+  ],
   // Bot Agent SDK du parc (self-healing). Pas de PWA : types + validate, et
   // la garde des signatures. À appliquer seulement après que ces jobs ont
   // tourné sur main (sinon le ruleset gèle toutes les PR).
