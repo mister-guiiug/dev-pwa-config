@@ -586,3 +586,81 @@ test('un fichier SEO vide fait échouer le build, avant la publication', () => {
   assert.equal(sansUrl.status, 1);
   assert.match(sansUrl.stdout, /aucune URL/);
 });
+
+/** L'étape de contrôle de `pwa-supabase-backup.yml`, jouée pour de vrai. */
+function controleSauvegarde(env) {
+  const texte = read('pwa-supabase-backup.yml');
+  const etape = texte.slice(
+    texte.indexOf('- name: Vérifier la connexion et le chiffrement'),
+    texte.indexOf('- name: Client PostgreSQL')
+  );
+  return spawnSync('bash', ['-e', '-c', blocLitteral(etape, 'run')], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      DB_URL: '',
+      ACCESS_TOKEN: '',
+      DB_PASSWORD: '',
+      PROJECT_ID: '',
+      PASSPHRASE: '',
+      RECIPIENTS: '',
+      ...env,
+    },
+  });
+}
+
+const CONNEXION = {
+  ACCESS_TOKEN: 'jeton',
+  DB_PASSWORD: 'mot de passe',
+  PROJECT_ID: 'abcdefghijklmnopqrst',
+};
+
+test('sauvegarde : une clé publique suffit, sans phrase de passe', () => {
+  const r = controleSauvegarde({
+    ...CONNEXION,
+    RECIPIENTS: 'age1premiere, age1seconde',
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  // L'ancienne voie reste acceptée.
+  const gpg = controleSauvegarde({
+    DB_URL: 'postgresql://x',
+    PASSPHRASE: 'une phrase de plus de vingt caractères',
+  });
+  assert.equal(gpg.status, 0, gpg.stdout + gpg.stderr);
+});
+
+test('sauvegarde : jamais de dump en clair', () => {
+  const sans = controleSauvegarde(CONNEXION);
+  assert.equal(sans.status, 1);
+  assert.match(sans.stdout, /Aucun chiffrement/);
+  const courte = controleSauvegarde({ ...CONNEXION, PASSPHRASE: 'courte' });
+  assert.equal(courte.status, 1);
+  assert.match(courte.stdout, /moins de 20 caractères/);
+});
+
+test('sauvegarde : une clé PRIVÉE passée en clair est refusée, sans être répétée', () => {
+  const r = controleSauvegarde({
+    ...CONNEXION,
+    RECIPIENTS: 'AGE-SECRET-KEY-1EXEMPLE',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /clé PRIVÉE/);
+  assert.doesNotMatch(r.stdout, /1EXEMPLE/);
+});
+
+test('sauvegarde : la connexion incomplète nomme ce qui manque', () => {
+  const r = controleSauvegarde({
+    ACCESS_TOKEN: 'jeton',
+    RECIPIENTS: 'age1premiere',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /SUPABASE_DB_PASSWORD project-id/);
+  assert.doesNotMatch(r.stdout, /manque : SUPABASE_ACCESS_TOKEN/);
+  const url = controleSauvegarde({
+    ...CONNEXION,
+    PROJECT_ID: 'https://x.supabase.co',
+    RECIPIENTS: 'age1premiere',
+  });
+  assert.equal(url.status, 1);
+  assert.match(url.stdout, /pas la forme d'une référence/);
+});
