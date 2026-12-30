@@ -14,9 +14,22 @@
 # CHIFFRÉE, ET CE N'EST PAS UNE OPTION. Les artefacts d'un dépôt PUBLIC se
 # téléchargent par n'importe quel compte GitHub connecté. Un dump contient des
 # données personnelles (membres, adresses, montants) : il ne sort du runner
-# que chiffré (AES-256, `gpg --symmetric`), avec une phrase de passe que seul
-# le propriétaire connaît. Sans elle, le workflow ÉCHOUE plutôt que de
+# que chiffré. Sans moyen de chiffrer, le workflow ÉCHOUE plutôt que de
 # publier un dump en clair ou de réussir sans rien sauvegarder.
+#
+# DEUX FAÇONS DE CHIFFRER (30/12/2026). La première est préférée :
+#
+#   - `age-recipients` : une ou plusieurs clés PUBLIQUES age. Une clé publique
+#     n'est pas un secret, elle s'écrit dans le caller ; la clé privée ne quitte
+#     jamais le poste du propriétaire. GitHub peut donc écrire une sauvegarde
+#     et ne peut pas la relire, même si un de ses secrets fuyait.
+#   - `BACKUP_PASSPHRASE` : une phrase de passe (`gpg --symmetric`), à poser
+#     dans chaque dépôt et à garder ailleurs aussi.
+#
+# DEUX FAÇONS DE SE CONNECTER. `SUPABASE_DB_URL` si le dépôt l'a ; sinon le
+# jeton, la référence et le mot de passe de base, déjà posés pour
+# `pwa-supabase-migrate.yml` : l'hôte du pooler est alors demandé à l'API de
+# Supabase, et le mot de passe passe par PGPASSWORD, sans encodage d'URL.
 #
 # CE QUI EST SAUVEGARDÉ : les schémas demandés (défaut `public,auth` — les
 # tables de l'app et les comptes auxquels elles renvoient). PAS les fichiers
@@ -24,7 +37,8 @@
 # sont dans le dépôt).
 #
 # RESTAURER (à la main, poste du propriétaire) :
-#   gpg --decrypt supabase-AAAA-MM-JJ.dump.gpg > base.dump
+#   age --decrypt -i keys.txt supabase-AAAA-MM-JJ.dump.age > base.dump
+#   (ou : gpg --decrypt supabase-AAAA-MM-JJ.dump.gpg > base.dump)
 #   pg_restore --no-owner --no-privileges --dbname "<URI du projet cible>" base.dump
 #
 # Usage côté consumer (.github/workflows/supabase-backup.yml) :
@@ -39,12 +53,18 @@
 #   jobs:
 #     backup:
 #       uses: mister-guiiug/dev-pwa-config/.github/workflows/pwa-supabase-backup.yml@v6
+#       with:
+#         project-id: ${{ vars.SUPABASE_PROJECT_ID }}
+#         age-recipients: 'age1…'   # publique : `age-keygen -y keys.txt`
 #       secrets:
-#         # L'URI du Session pooler (IPv4 : les runners n'ont pas d'IPv6 pour
-#         # db.<ref>.supabase.co) — Project Settings → Database → Connection
-#         # string → Session pooler, mot de passe compris.
+#         SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+#         SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+#
+# Variante, sans jeton : l'URI du Session pooler (IPv4 : les runners n'ont pas
+# d'IPv6 pour db.<ref>.supabase.co), mot de passe compris — Project Settings →
+# Database → Connection string → Session pooler :
+#
 #         SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-#         BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
 #
 # ⚠ GitHub désactive les workflows planifiés d'un dépôt public après soixante
 # jours sans activité : une sauvegarde qui s'arrête ne prévient pas. Le
@@ -70,13 +90,29 @@ on:
         type: number
         required: false
         default: 35
+      project-id:
+        description: 'Référence du projet Supabase (publique) ; requise sans SUPABASE_DB_URL'
+        type: string
+        required: false
+        default: ''
+      age-recipients:
+        description: 'Clés PUBLIQUES age (age1…), séparées par des virgules ; chacune suffit à déchiffrer'
+        type: string
+        required: false
+        default: ''
     secrets:
       SUPABASE_DB_URL:
         description: 'URI PostgreSQL du Session pooler, mot de passe compris'
-        required: true
+        required: false
+      SUPABASE_ACCESS_TOKEN:
+        description: 'Jeton d’accès Supabase, pour demander l’hôte du pooler ; inutile avec SUPABASE_DB_URL'
+        required: false
+      SUPABASE_DB_PASSWORD:
+        description: 'Mot de passe de la base ; inutile avec SUPABASE_DB_URL'
+        required: false
       BACKUP_PASSPHRASE:
-        description: 'Phrase de passe du chiffrement (gardée par le propriétaire, hors de GitHub aussi)'
-        required: true
+        description: 'Phrase de passe du chiffrement, sans age-recipients (gardée par le propriétaire, hors de GitHub aussi)'
+        required: false
 
 permissions:
   contents: read
@@ -89,19 +125,48 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     steps:
-      - name: Vérifier les secrets
+      - name: Vérifier la connexion et le chiffrement
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_ID: ${{ inputs.project-id }}
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RECIPIENTS: ${{ inputs.age-recipients }}
         run: |
-          missing=
-          [ -z "$DB_URL" ] && missing="$missing SUPABASE_DB_URL"
-          [ -z "$PASSPHRASE" ] && missing="$missing BACKUP_PASSPHRASE"
-          if [ -n "$missing" ]; then
-            echo "::error::Secret(s) manquant(s) :$missing — Settings → Secrets and variables → Actions. Sans phrase de passe, aucun dump ne sort du runner : il serait lisible par tout compte GitHub."
-            exit 1
+          if [ -z "$DB_URL" ]; then
+            missing=
+            [ -z "$ACCESS_TOKEN" ] && missing="$missing SUPABASE_ACCESS_TOKEN"
+            [ -z "$DB_PASSWORD" ] && missing="$missing SUPABASE_DB_PASSWORD"
+            [ -z "$PROJECT_ID" ] && missing="$missing project-id"
+            if [ -n "$missing" ]; then
+              echo "::error::Connexion impossible, il manque :$missing (ou, à la place des trois, le secret SUPABASE_DB_URL)."
+              exit 1
+            fi
+            if ! [[ "$PROJECT_ID" =~ ^[a-z0-9]{20}$ ]]; then
+              echo "::error::project-id n'a pas la forme d'une référence Supabase (20 lettres minuscules ou chiffres)."
+              exit 1
+            fi
           fi
-          if [ "${#PASSPHRASE}" -lt 20 ]; then
+          if [ -n "$RECIPIENTS" ]; then
+            IFS=',' read -ra cles <<< "$RECIPIENTS"
+            for c in "${cles[@]}"; do
+              c="${c// /}"
+              [ -z "$c" ] && continue
+              case "$c" in
+                AGE-SECRET-KEY-*)
+                  echo "::error::age-recipients contient une clé PRIVÉE. La considérer comme compromise et en créer une autre."
+                  exit 1 ;;
+                age1*) ;;
+                *)
+                  echo "::error::age-recipients attend des clés publiques age (age1…)."
+                  exit 1 ;;
+              esac
+            done
+          elif [ -z "$PASSPHRASE" ]; then
+            echo "::error::Aucun chiffrement : renseigner age-recipients (clé publique) ou le secret BACKUP_PASSPHRASE. Aucun dump ne sort en clair du runner : il serait lisible par tout compte GitHub."
+            exit 1
+          elif [ "${#PASSPHRASE}" -lt 20 ]; then
             echo "::error::BACKUP_PASSPHRASE fait moins de 20 caractères : trop courte pour protéger des données personnelles."
             exit 1
           fi
@@ -109,17 +174,26 @@ jobs:
       - name: Client PostgreSQL ${{ inputs.pg-version }}
         env:
           PG_VERSION: ${{ inputs.pg-version }}
+          RECIPIENTS: ${{ inputs.age-recipients }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y -qq "postgresql-client-${PG_VERSION}"
           "/usr/lib/postgresql/${PG_VERSION}/bin/pg_dump" --version
+          if [ -n "$RECIPIENTS" ]; then
+            sudo apt-get install -y -qq age
+            age --version
+          fi
 
       - name: Dump chiffré
         env:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_ID: ${{ inputs.project-id }}
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RECIPIENTS: ${{ inputs.age-recipients }}
           PG_VERSION: ${{ inputs.pg-version }}
           SCHEMAS: ${{ inputs.schemas }}
         run: |
@@ -132,6 +206,24 @@ jobs:
             s="${s// /}"
             [ -n "$s" ] && args+=("--schema=$s")
           done
+          if [ -z "$DB_URL" ]; then
+            # L'hôte du pooler dépend du projet (région ET grappe : aws-0,
+            # aws-1…) : il se demande, il ne se devine pas. Le jeton passe par
+            # l'entrée standard, pour ne pas figurer dans la liste des
+            # processus.
+            hote=$(printf 'header = "Authorization: Bearer %s"' "$ACCESS_TOKEN" \
+              | curl --silent --show-error --fail --retry 3 --max-time 30 --config - \
+                "https://api.supabase.com/v1/projects/${PROJECT_ID}/config/database/pooler" \
+              | jq -r '[.[] | select(.database_type == "PRIMARY")][0].db_host // empty')
+            if [ -z "$hote" ]; then
+              echo "::error::Supabase ne donne pas d'hôte de pooler pour ce projet : est-il en pause ?"
+              exit 1
+            fi
+            # Port 5432 : le mode session. pg_dump ne marche pas en mode
+            # transaction (6543).
+            export PGPASSWORD="$DB_PASSWORD" PGSSLMODE=require
+            DB_URL="postgresql://postgres.${PROJECT_ID}@${hote}:5432/postgres"
+          fi
           # Le dump ne touche le disque qu'en clair éphémère, puis est
           # chiffré et effacé avant que quoi que ce soit ne sorte du runner.
           "/usr/lib/postgresql/${PG_VERSION}/bin/pg_dump" \
@@ -142,17 +234,31 @@ jobs:
             echo "::error::Le dump ne fait que ${taille} octets : base vide, en pause, ou schémas inexistants ($SCHEMAS)."
             exit 1
           fi
-          printf '%s' "$PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
-            --passphrase-fd 0 --symmetric --cipher-algo AES256 \
-            --output "supabase-${jour}.dump.gpg" base.dump
+          if [ -n "$RECIPIENTS" ]; then
+            fichier="supabase-${jour}.dump.age"
+            moyen='age (clé publique)'
+            dest=()
+            IFS=',' read -ra cles <<< "$RECIPIENTS"
+            for c in "${cles[@]}"; do
+              c="${c// /}"
+              [ -n "$c" ] && dest+=(-r "$c")
+            done
+            age --encrypt "${dest[@]}" --output "$fichier" base.dump
+          else
+            fichier="supabase-${jour}.dump.gpg"
+            moyen='AES-256 (phrase de passe)'
+            printf '%s' "$PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+              --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+              --output "$fichier" base.dump
+          fi
           shred -u base.dump 2>/dev/null || rm -f base.dump
-          sha256sum "supabase-${jour}.dump.gpg" | tee "supabase-${jour}.sha256"
+          sha256sum "$fichier" | tee "supabase-${jour}.sha256"
           echo "FICHIER=supabase-${jour}" >> "$GITHUB_ENV"
           {
             echo "### Sauvegarde Supabase du ${jour}"
             echo ""
             echo "- schémas : \`${SCHEMAS}\`"
-            echo "- taille du dump : ${taille} octets, chiffré AES-256"
+            echo "- taille du dump : ${taille} octets, chiffré : ${moyen}"
             echo "- conservé ${{ inputs.retention-days }} jours, comme artefact du run"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -160,7 +266,7 @@ jobs:
         with:
           name: ${{ env.FICHIER }}
           path: |
-            ${{ env.FICHIER }}.dump.gpg
+            ${{ env.FICHIER }}.dump.*
             ${{ env.FICHIER }}.sha256
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: error
