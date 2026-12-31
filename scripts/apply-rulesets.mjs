@@ -289,6 +289,13 @@ const CHECKS = {
     'Types et validation',
     "Commits et fichiers sans signature d'assistant",
   ],
+  // Deux sites sans application : une page d'accueil statique, et la copie d'une
+  // démonstration fabriquée sur GitLab. Job relevé vert sur leur `main` le
+  // 31/12/2026 ; il tourne aussi sur chaque PR, sans matrice ni filtre de chemin.
+  // « Publier » n'est pas exigé : il est sauté en PR. La copie lit le réseau : si
+  // GitLab ne répond pas, le contournement admin existe pour ce cas.
+  'mister-house': ['Contrôler la page'],
+  'mister-house-demo': ['Copier la démonstration'],
 
   /**
    * LES TROIS DÉPÔTS SANS APPLICATION EXIGENT LA GARDE « SIGNATURES IA ».
