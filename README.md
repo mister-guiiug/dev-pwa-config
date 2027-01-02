@@ -1232,6 +1232,12 @@ Une app étend le préréglage en une ligne :
 { "extends": ["github>mister-guiiug/dev-pwa-config//renovate/default.json"] }
 ```
 
+Une version n'est proposée que **deux jours après sa publication**
+(`minimumReleaseAge`). En attendant, Renovate prend la plus récente qui a l'âge,
+ou range la mise à jour sous « Pending Status Checks » dans le tableau de bord
+du dépôt. N'attendent pas : les correctifs de sécurité, le socle, et les versions
+dont le registre ne donne pas la date (Java, les images Docker, Python).
+
 Ce qu'il faut UNE fois, au propriétaire : un secret `RENOVATE_TOKEN` sur ce
 dépôt — jeton classique avec `repo`, `workflow` et `read:packages` (le socle est
 sur GitHub Packages). Si l'application Mend est installée un jour, désactiver

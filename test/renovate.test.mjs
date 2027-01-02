@@ -72,6 +72,47 @@ test('Renovate écrit les verrous avec le npm de la CI, pas le dernier npm', () 
 });
 
 /*
+ * UNE VERSION ATTEND DEUX JOURS, LE SOCLE JAMAIS.
+ *
+ * Le 02/01/2027, `commitlint` 21.4.0 est sorti à 15:12 UTC et Renovate est
+ * passé à 15:16 : `@commitlint/lint` répondait encore 404, et six PR sur douze
+ * sont nées rouges. Le socle, que nous publions, n'attend pas.
+ *
+ * `timestamp-optional` est la clé de voûte : par défaut, depuis Renovate 42,
+ * une version SANS date de publication est retenue pour toujours, sans un mot.
+ * Java et les images Docker (dont la version de Python) n'en ont pas. Les
+ * correctifs de sécurité échappent au délai tant que personne ne réécrit
+ * `vulnerabilityAlerts`.
+ */
+test('une version attend deux jours, sauf le socle et la sécurité', () => {
+  const preset = json('../renovate/default.json');
+  assert.equal(preset.minimumReleaseAge, '2 days');
+  assert.equal(
+    preset.minimumReleaseAgeBehaviour,
+    'timestamp-optional',
+    'sans date, la version est proposée : jamais bloquée en silence'
+  );
+  assert.equal(
+    preset.internalChecksFilter,
+    undefined,
+    'le défaut « strict » : pas de PR tant que la version est trop jeune'
+  );
+
+  const exemptes = preset.packageRules.filter(r => 'minimumReleaseAge' in r);
+  assert.equal(exemptes.length, 1, 'le socle, et lui seul');
+  assert.deepEqual(exemptes[0].matchPackageNames, [
+    '@mister-guiiug/dev-pwa-config',
+  ]);
+  assert.equal(exemptes[0].minimumReleaseAge, null);
+
+  assert.equal(
+    preset.vulnerabilityAlerts?.minimumReleaseAge ?? null,
+    null,
+    'un correctif de sécurité part tout de suite'
+  );
+});
+
+/*
  * LE PLAFOND SUR TYPESCRIPT, ET LA RAISON DE SON EXCEPTION.
  *
  * Dix-sept PR « update dependency typescript to v7 » étaient ouvertes le
