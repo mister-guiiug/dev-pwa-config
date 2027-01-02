@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Préréglage Renovate de la famille mister-guiiug. Les apps l'étendent : github>mister-guiiug/dev-pwa-config//renovate/default.json. Créneau : tout le samedi (heure de Paris), et non « before 7am » : le passage auto-hébergé part avec 4 à 7 h de retard sur son cron, et du 05/10 au 14/11/2026 il est arrivé chaque fois après 7 h, n'ouvrant que le socle (« at any time »). prHourlyLimit 0 : il n'y a qu'un ou deux passages par semaine, la limite par défaut (2 PR par heure et par dépôt) en aurait laissé une partie au samedi suivant ; prConcurrentLimit borne déjà le nombre de PR ouvertes. constraints.npm 11.21.3 : le npm qu'embarquent Node 26.14 et 26.15, celui de la CI (« Lockfile in sync »). Relevé de 11.20.0 avec le passage du parc en Node 26.14.0 (07/12/2026). Sans contrainte, l'image de Renovate installe le dernier npm, le 12, dont allow-remote vaut none : il refuse l'archive de @tailwindcss/oxide-wasm32-wasi (EALLOWREMOTE), et le 21/11/2026 25 groupes « npm (mineur & patch) » sur 28 sont sortis sans lockfile, donc rouges. À relever avec l'épingle de Node du parc.",
+  "description": "Préréglage Renovate de la famille mister-guiiug. Les apps l'étendent : github>mister-guiiug/dev-pwa-config//renovate/default.json. Créneau : tout le samedi (heure de Paris), et non « before 7am » : le passage auto-hébergé part avec 4 à 7 h de retard sur son cron, et du 05/10 au 14/11/2026 il est arrivé chaque fois après 7 h, n'ouvrant que le socle (« at any time »). prHourlyLimit 0 : il n'y a qu'un ou deux passages par semaine, la limite par défaut (2 PR par heure et par dépôt) en aurait laissé une partie au samedi suivant ; prConcurrentLimit borne déjà le nombre de PR ouvertes. constraints.npm 11.21.3 : le npm qu'embarquent Node 26.14 et 26.15, celui de la CI (« Lockfile in sync »). Relevé de 11.20.0 avec le passage du parc en Node 26.14.0 (07/12/2026). Sans contrainte, l'image de Renovate installe le dernier npm, le 12, dont allow-remote vaut none : il refuse l'archive de @tailwindcss/oxide-wasm32-wasi (EALLOWREMOTE), et le 21/11/2026 25 groupes « npm (mineur & patch) » sur 28 sont sortis sans lockfile, donc rouges. À relever avec l'épingle de Node du parc. minimumReleaseAge 2 days : une version attend deux jours avant d'être proposée, et Renovate prend entre-temps la plus récente qui les a. Le 02/01/2027, commitlint 21.4.0 est sorti quatre minutes avant le passage, un de ses paquets n'était pas encore téléchargeable (E404), et six PR sur douze sont nées rouges ; une version piégée est aussi le plus souvent retirée dans ces premiers jours. Les correctifs de sécurité n'attendent pas (vulnerabilityAlerts), le socle non plus (sa règle, ci-dessous). timestamp-optional : une version dont le registre ne donne pas la date est proposée tout de suite ; le défaut de Renovate (timestamp-required) la retiendrait pour toujours, sans un mot. C'est le cas de Java (mister-puzzle, mister-qowa) et des images Docker, d'où vient la version de Python (.python-version) : mesuré par un passage à blanc sur les 40 dépôts suivis.",
   "extends": ["config:recommended", ":semanticCommits", ":dependencyDashboard"],
   "timezone": "Europe/Paris",
   "schedule": ["on saturday"],
@@ -9,12 +9,15 @@
   "prConcurrentLimit": 4,
   "prHourlyLimit": 0,
   "constraints": { "npm": "11.21.3" },
+  "minimumReleaseAge": "2 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "packageRules": [
     {
-      "description": "Le socle : une PR à lui seul, dès qu'il sort, jamais groupé avec le reste.",
+      "description": "Le socle : une PR à lui seul, dès qu'il sort, jamais groupé avec le reste. Sans délai (minimumReleaseAge null) : c'est nous qui le publions.",
       "matchPackageNames": ["@mister-guiiug/dev-pwa-config"],
       "groupName": "socle dev-pwa-config",
-      "schedule": ["at any time"]
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null
     },
     {
       "description": "Mineur + patch npm groupés en une PR (moins de bruit). Jamais une rupture (matchIsBreaking) : une mise à jour qui casse doit pouvoir échouer seule, sans retenir les autres.",
